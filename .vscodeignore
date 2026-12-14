@@ -15,3 +15,4 @@ tsconfig.json
 node_modules/**
 **/*.map
 .agents/**
+scripts/**

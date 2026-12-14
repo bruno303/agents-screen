@@ -18,6 +18,10 @@ VS Code extension (Linux and macOS) listing git projects, their worktrees and th
 
 Check it with `npx vitest run test/architecture.test.ts`.
 
+## Exemplar vertical slice
+
+Follow `AddProject` when adding a feature: `src/domain/worktree.ts` -> `src/application/useCases/addProject.ts` -> `GitGateway` port (`src/application/ports.ts`) <- `src/infrastructure/git/gitCli.ts` -> `src/entrypoints/vscode/commands.ts`.
+
 ## Conventions
 
 - No `any` in `src/`. Subprocesses only through `execFile` with an argument array, a timeout and a `maxBuffer`.
@@ -30,6 +34,7 @@ Check it with `npx vitest run test/architecture.test.ts`.
 source ~/.nvm/nvm.sh && nvm use 24.22.0   # the default node on PATH is not supported
 npm ci && npm run ci                       # lint, typecheck, build and test
 npm run package                            # builds the .vsix
+bash scripts/make-fixture.sh               # demo repo with two worktrees in .fixtures/ (launch config "Run Extension (demo fixture)")
 ```
 
 There is no VS Code, Xvfb or sudo on the dev host, so the extension host cannot be run there; `test/bundle.test.ts` loads the built bundle against a stubbed `vscode` instead.

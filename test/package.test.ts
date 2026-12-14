@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { CONFIG_SECTION, TERMINAL_LOCATION_SETTING } from '../src/infrastructure/vscode/settingKeys';
 
 /**
  * `vsce` ships every file that .vscodeignore does not exclude, so adding a dev
@@ -30,6 +31,12 @@ interface Manifest {
   dependencies?: unknown;
   scripts: Record<string, string>;
   devDependencies: Record<string, string>;
+  contributes: {
+    commands: { command: string; category?: string }[];
+    menus: Record<string, { command: string; when?: string }[]>;
+    viewsWelcome: { contents: string; when?: string }[];
+    configuration: { properties: Record<string, unknown> };
+  };
 }
 
 const manifest = JSON.parse(readFileSync(resolve(process.cwd(), 'package.json'), 'utf8')) as Manifest;
@@ -106,6 +113,59 @@ describe('manifest invariants', () => {
     ]) {
       expect(manifest.scripts[script], script).toBeTruthy();
     }
+  });
+});
+
+const KNOWN_CONTEXT_KEYS = new Set([
+  'view',
+  'viewItem',
+  'worktreeAgents.hasProjects',
+  'worktreeAgents.unsupportedPlatform',
+]);
+
+function whenKeys(when: string): string[] {
+  // Regex literals (/.../) and `== value` operands are values, not keys.
+  const withoutValues = when.replace(/\/(?:\\.|[^/\\])+\//g, '').replace(/(?:==|!=)\s*[\w.]+/g, '');
+  return withoutValues.match(/[A-Za-z][A-Za-z0-9_.]*/g)?.filter((token) => !['true', 'false'].includes(token)) ?? [];
+}
+
+describe('contributions agree with the code', () => {
+  const declared = new Set(manifest.contributes.commands.map((c) => c.command));
+
+  it('gives every command the Worktree Agents category and prefix', () => {
+    for (const command of manifest.contributes.commands) {
+      expect(command.command.startsWith(`${CONFIG_SECTION}.`)).toBe(true);
+      expect(command.category).toBe('Worktree Agents');
+    }
+  });
+
+  it('only references declared commands in menus and welcome views', () => {
+    for (const [menu, items] of Object.entries(manifest.contributes.menus)) {
+      for (const item of items) {
+        expect(declared.has(item.command), `${menu}: ${item.command}`).toBe(true);
+      }
+    }
+    for (const welcome of manifest.contributes.viewsWelcome) {
+      for (const match of welcome.contents.matchAll(/\(command:([^)]+)\)/g)) {
+        expect(declared.has(match[1]), match[1]).toBe(true);
+      }
+    }
+  });
+
+  it('uses only known context keys in when clauses', () => {
+    const clauses = [
+      ...Object.values(manifest.contributes.menus).flat().map((item) => item.when),
+      ...manifest.contributes.viewsWelcome.map((welcome) => welcome.when),
+    ].filter((when): when is string => when !== undefined);
+    for (const when of clauses) {
+      for (const key of whenKeys(when)) {
+        expect(KNOWN_CONTEXT_KEYS.has(key), `${key} in "${when}"`).toBe(true);
+      }
+    }
+  });
+
+  it('declares exactly the settings the code reads', () => {
+    expect(Object.keys(manifest.contributes.configuration.properties)).toEqual([TERMINAL_LOCATION_SETTING]);
   });
 });
 

@@ -59,9 +59,137 @@
     "viewsWelcome": [
       {
         "view": "worktreeAgents.projects",
-        "contents": "No projects yet."
+        "contents": "No projects yet.\n[Add Project…](command:worktreeAgents.addProject)",
+        "when": "!worktreeAgents.hasProjects && !worktreeAgents.unsupportedPlatform"
+      },
+      {
+        "view": "worktreeAgents.projects",
+        "contents": "Worktree Agents supports Linux and macOS only.",
+        "when": "worktreeAgents.unsupportedPlatform"
       }
-    ]
+    ],
+    "commands": [
+      {
+        "command": "worktreeAgents.addProject",
+        "title": "Add Project…",
+        "category": "Worktree Agents",
+        "icon": "$(add)"
+      },
+      {
+        "command": "worktreeAgents.removeProject",
+        "title": "Remove Project",
+        "category": "Worktree Agents",
+        "icon": "$(trash)"
+      },
+      {
+        "command": "worktreeAgents.refresh",
+        "title": "Refresh",
+        "category": "Worktree Agents",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "worktreeAgents.openTerminal",
+        "title": "Open Terminal Here",
+        "category": "Worktree Agents",
+        "icon": "$(terminal)"
+      },
+      {
+        "command": "worktreeAgents.openInNewWindow",
+        "title": "Open in New Window",
+        "category": "Worktree Agents",
+        "icon": "$(multiple-windows)"
+      },
+      {
+        "command": "worktreeAgents.copyPath",
+        "title": "Copy Path",
+        "category": "Worktree Agents",
+        "icon": "$(copy)"
+      },
+      {
+        "command": "worktreeAgents.revealInOS",
+        "title": "Reveal in File Manager",
+        "category": "Worktree Agents",
+        "icon": "$(folder-opened)"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "worktreeAgents.addProject",
+          "when": "view == worktreeAgents.projects",
+          "group": "navigation@1"
+        },
+        {
+          "command": "worktreeAgents.refresh",
+          "when": "view == worktreeAgents.projects",
+          "group": "navigation@2"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "worktreeAgents.openTerminal",
+          "when": "view == worktreeAgents.projects && (viewItem =~ /^project\\./ || viewItem =~ /^worktree\\.(primary|linked)$/)",
+          "group": "inline@1"
+        },
+        {
+          "command": "worktreeAgents.removeProject",
+          "when": "view == worktreeAgents.projects && viewItem =~ /^project(Error)?\\.registry$/",
+          "group": "9_manage@1"
+        },
+        {
+          "command": "worktreeAgents.openInNewWindow",
+          "when": "view == worktreeAgents.projects && viewItem =~ /^(project|worktree)\\./",
+          "group": "1_open@1"
+        },
+        {
+          "command": "worktreeAgents.copyPath",
+          "when": "view == worktreeAgents.projects && viewItem =~ /^(project|worktree)\\./",
+          "group": "2_copy@1"
+        },
+        {
+          "command": "worktreeAgents.revealInOS",
+          "when": "view == worktreeAgents.projects && viewItem =~ /^(project|worktree)\\./",
+          "group": "2_copy@2"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "worktreeAgents.removeProject",
+          "when": "false"
+        },
+        {
+          "command": "worktreeAgents.openTerminal",
+          "when": "false"
+        },
+        {
+          "command": "worktreeAgents.openInNewWindow",
+          "when": "false"
+        },
+        {
+          "command": "worktreeAgents.copyPath",
+          "when": "false"
+        },
+        {
+          "command": "worktreeAgents.revealInOS",
+          "when": "false"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "Worktree Agents",
+      "properties": {
+        "worktreeAgents.terminalLocation": {
+          "type": "string",
+          "enum": [
+            "panel",
+            "editor"
+          ],
+          "default": "panel",
+          "scope": "application",
+          "description": "Where terminals opened from the Worktree Agents view are created."
+        }
+      }
+    }
   },
   "scripts": {
     "vscode:prepublish": "node esbuild.mjs --production",
