@@ -173,6 +173,18 @@ describe('contributions agree with the code', () => {
     expect(declared.has('worktreeAgents.diagnostics')).toBe(true);
   });
 
+  it('offers create on projects and remove on linked worktrees, both hidden from the palette', () => {
+    const items = manifest.contributes.menus['view/item/context'];
+    const create = items.find((i) => i.command === 'worktreeAgents.createWorktree' && (i as { group?: string }).group?.startsWith('inline'));
+    expect(create?.when).toContain('viewItem =~ /^project\\./');
+    const remove = items.find((i) => i.command === 'worktreeAgents.removeWorktree');
+    expect(remove?.when).toContain('viewItem == worktree.linked');
+    for (const command of ['worktreeAgents.createWorktree', 'worktreeAgents.removeWorktree']) {
+      expect(declared.has(command)).toBe(true);
+      expect(manifest.contributes.menus.commandPalette).toContainEqual({ command, when: 'false' });
+    }
+  });
+
   it('declares exactly the settings the code reads', () => {
     expect(Object.keys(manifest.contributes.configuration.properties).sort()).toEqual(
       [TERMINAL_LOCATION_SETTING, AGENTS_SETTING, POLL_INTERVAL_SETTING].sort(),

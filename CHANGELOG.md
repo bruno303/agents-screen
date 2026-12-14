@@ -8,3 +8,4 @@ All notable changes to this project are documented here. The format follows
 ### Added
 
 - Extension scaffold with an empty Worktree Agents view.
+- Create and remove worktrees from the view through the built-in Git extension.

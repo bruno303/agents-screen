@@ -1,9 +1,9 @@
 import { realpath as fsRealpath } from 'node:fs/promises';
 import { isAbsolute } from 'node:path';
 import { GitCommandError, NotAGitRepositoryError } from '../../application/errors';
-import type { GitGateway } from '../../application/ports';
+import type { GitGateway, RepoRefs } from '../../application/ports';
 import { parseWorktreePorcelain, toWorktrees, type Worktree } from '../../domain/worktree';
-import { runFile, type RunFile } from '../exec/runFile';
+import { runFile, type RunFile, type RunResult } from '../exec/runFile';
 
 const GIT_TIMEOUT_MS = 10_000;
 const GIT_ENV: NodeJS.ProcessEnv = {
@@ -51,5 +51,51 @@ export class GitCliGateway implements GitGateway {
       }),
     );
     return toWorktrees(entries, (p) => resolved.get(p) ?? p);
+  }
+
+  async listRefs(repoPath: string): Promise<RepoRefs> {
+    const result = await this.git(repoPath, ['for-each-ref', '--format=%(refname)', 'refs/heads', 'refs/remotes']);
+    if (result.code !== 0) throw this.failure('git for-each-ref', result);
+
+    const localBranches: string[] = [];
+    const remoteBranches: string[] = [];
+    for (const ref of result.stdout.split('\n').map((l) => l.trim()).filter((l) => l !== '')) {
+      if (ref.startsWith('refs/heads/')) localBranches.push(ref.slice('refs/heads/'.length));
+      else if (ref.startsWith('refs/remotes/') && !ref.endsWith('/HEAD')) remoteBranches.push(ref.slice('refs/remotes/'.length));
+    }
+
+    const defaultRef = await this.defaultRef(repoPath, localBranches, remoteBranches);
+    return defaultRef === undefined ? { localBranches, remoteBranches } : { localBranches, remoteBranches, defaultRef };
+  }
+
+  async validateBranchName(repoPath: string, name: string): Promise<string | undefined> {
+    if (name.trim() === '') return 'Enter a branch name';
+    // A leading dash would be parsed as an option by the git calls below.
+    if (name.startsWith('-')) return 'A branch name cannot start with "-"';
+
+    const format = await this.git(repoPath, ['check-ref-format', '--branch', name]);
+    if (format.code !== 0) return `"${name}" is not a valid branch name`;
+
+    const exists = await this.git(repoPath, ['show-ref', '--verify', '--quiet', `refs/heads/${name}`]);
+    if (exists.code === 0) return 'Branch already exists';
+    return undefined;
+  }
+
+  private async defaultRef(repoPath: string, local: string[], remote: string[]): Promise<string | undefined> {
+    const head = await this.git(repoPath, ['symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD']);
+    const resolved = head.code === 0 ? head.stdout.trim() : '';
+    if (resolved !== '') return resolved;
+    return ['origin/main', 'origin/master'].find((r) => remote.includes(r)) ?? ['main', 'master'].find((b) => local.includes(b));
+  }
+
+  private git(repoPath: string, args: string[]): Promise<RunResult> {
+    if (!isAbsolute(repoPath)) {
+      throw new GitCommandError(`Path must be absolute: ${repoPath}`, '', undefined);
+    }
+    return this.run(this.gitPath(), ['-C', repoPath, ...args], { timeoutMs: GIT_TIMEOUT_MS, env: GIT_ENV });
+  }
+
+  private failure(what: string, result: RunResult): GitCommandError {
+    return new GitCommandError(`${what} failed (exit ${result.code}): ${result.stderr.trim()}`, result.stderr, result.code);
   }
 }

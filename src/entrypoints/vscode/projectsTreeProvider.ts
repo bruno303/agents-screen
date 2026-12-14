@@ -36,6 +36,17 @@ export class ProjectsTreeProvider implements vscode.TreeDataProvider<TreeNode>, 
     return element ? childrenOf(element, model) : buildTree(model);
   }
 
+  // Looks the row up in the current model; reveal needs a node of the tree as it is now.
+  findWorktree(path: string): TreeNode | undefined {
+    const stack = buildTree(this.service.current());
+    while (stack.length > 0) {
+      const node = stack.pop() as TreeNode;
+      if (node.kind === 'worktree' && (node.worktree.worktree.path === path || node.worktree.worktree.realPath === path)) return node;
+      stack.push(...childrenOf(node));
+    }
+    return undefined;
+  }
+
   getParent(element: TreeNode): TreeNode | undefined {
     return parentOf(element, this.service.current());
   }

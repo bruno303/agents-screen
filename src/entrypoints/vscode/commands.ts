@@ -1,10 +1,14 @@
 import * as vscode from 'vscode';
 import { NotAGitRepositoryError } from '../../application/errors';
-import type { Logger } from '../../application/ports';
+import type { GitGateway, Logger, RepoRefs } from '../../application/ports';
 import type { AddProject } from '../../application/useCases/addProject';
+import type { CreateWorktree } from '../../application/useCases/createWorktree';
 import type { FocusAgentTerminal } from '../../application/useCases/focusAgentTerminal';
 import type { OpenWorktreeTerminal } from '../../application/useCases/openWorktreeTerminal';
 import type { RemoveProject } from '../../application/useCases/removeProject';
+import type { RemoveWorktree } from '../../application/useCases/removeWorktree';
+import { worktreeLabel } from '../../domain/worktree';
+import type { ProjectNode } from '../../domain/sidebarModel';
 import type { TreeNode } from './treeNodes';
 
 export interface CommandDeps {
@@ -12,6 +16,12 @@ export interface CommandDeps {
   removeProject: RemoveProject;
   openTerminal: OpenWorktreeTerminal;
   focusAgentTerminal: FocusAgentTerminal;
+  createWorktree: CreateWorktree;
+  removeWorktree: RemoveWorktree;
+  git: Pick<GitGateway, 'listRefs' | 'validateBranchName'>;
+  refreshWorktrees: () => Promise<void>;
+  // Finds a worktree row in the refreshed tree and selects it.
+  revealWorktree: (path: string) => Promise<TreeNode | undefined>;
   refresh: () => Promise<void>;
   refreshAgents: () => Promise<void>;
   // Builds the whole diagnostics report; the command only prints and reveals it.
@@ -22,6 +32,25 @@ export interface CommandDeps {
 
 function errorText(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
+}
+
+function projectOf(node: TreeNode | undefined): ProjectNode | undefined {
+  return node?.kind === 'project' || node?.kind === 'worktree' ? node.project : undefined;
+}
+
+// Default first, then local, then remote; a ref listed twice shows once.
+function baseRefItems(refs: RepoRefs): vscode.QuickPickItem[] {
+  const items: vscode.QuickPickItem[] = [];
+  const seen = new Set<string>();
+  const add = (label: string, description?: string): void => {
+    if (seen.has(label)) return;
+    seen.add(label);
+    items.push(description ? { label, description } : { label });
+  };
+  if (refs.defaultRef) add(refs.defaultRef, 'default');
+  for (const ref of refs.localBranches) add(ref, 'local');
+  for (const ref of refs.remoteBranches) add(ref, 'remote');
+  return items;
 }
 
 function pathOf(node: TreeNode | undefined): string | undefined {
@@ -103,6 +132,56 @@ export function registerCommands(deps: CommandDeps): vscode.Disposable[] {
       }
       await deps.removeProject.execute(node.project.project.path);
       await deps.refresh();
+    })),
+
+    vscode.commands.registerCommand('worktreeAgents.createWorktree', guarded(async (node?: TreeNode) => {
+      const project = projectOf(node);
+      if (!project) {
+        void vscode.window.showInformationMessage('Select a project in the Worktree Agents view.');
+        return;
+      }
+      const repoPath = project.project.path;
+
+      const branch = await vscode.window.showInputBox({
+        title: 'New worktree',
+        prompt: 'Name of the new branch',
+        placeHolder: 'feat/123-my-change',
+        validateInput: (value) => deps.git.validateBranchName(repoPath, value.trim()),
+      });
+      if (branch === undefined) return;
+
+      const refs = await deps.git.listRefs(repoPath);
+      const base = await vscode.window.showQuickPick(baseRefItems(refs), { title: `Create ${branch.trim()} from`, placeHolder: 'Base reference' });
+      if (!base) return;
+
+      const created = await vscode.window.withProgress(
+        { location: vscode.ProgressLocation.Notification, title: `Creating worktree ${branch.trim()}…` },
+        () => deps.createWorktree.execute({ repoPath, branch: branch.trim(), base: base.label }),
+      );
+      await deps.refreshWorktrees();
+      const createdNode = await deps.revealWorktree(created);
+
+      const action = await vscode.window.showInformationMessage(`Created worktree ${branch.trim()}.`, 'Open Terminal');
+      if (action === 'Open Terminal' && createdNode?.kind === 'worktree') {
+        deps.openTerminal.execute({ project: createdNode.project.project, worktree: createdNode.worktree.worktree });
+      }
+    })),
+
+    vscode.commands.registerCommand('worktreeAgents.removeWorktree', guarded(async (node?: TreeNode) => {
+      if (node?.kind !== 'worktree' || node.worktree.worktree.isPrimary) {
+        void vscode.window.showInformationMessage('Select a linked worktree in the Worktree Agents view.');
+        return;
+      }
+      const { worktree, agents } = node.worktree;
+      const detail = [
+        worktree.path,
+        agents.length > 0 ? `${agents.length} agent terminal(s) in this worktree will not be closed.` : '',
+      ].filter((line) => line !== '').join('\n');
+      const choice = await vscode.window.showWarningMessage(`Remove worktree ${worktreeLabel(worktree)}?`, { modal: true, detail }, 'Remove');
+      if (choice !== 'Remove') return;
+
+      await deps.removeWorktree.execute({ repoPath: node.project.project.path, worktree, label: worktreeLabel(worktree) });
+      await deps.refreshWorktrees();
     })),
 
     vscode.commands.registerCommand('worktreeAgents.refresh', guarded(() => deps.refresh())),

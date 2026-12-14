@@ -9,6 +9,15 @@ export interface Logger { info(m: string): void; warn(m: string): void; error(m:
 export interface GitGateway {
   // Primary first; throws NotAGitRepositoryError | GitCommandError.
   listWorktrees(path: string): Promise<Worktree[]>;
+  listRefs(repoPath: string): Promise<RepoRefs>;
+  // A message when the name cannot be used for a new branch, else undefined.
+  validateBranchName(repoPath: string, name: string): Promise<string | undefined>;
+}
+export interface RepoRefs { localBranches: string[]; remoteBranches: string[]; defaultRef?: string }
+export interface WorktreeWriter {
+  // Resolves to the path of the created worktree.
+  create(repoPath: string, request: { branch: string; base: string }): Promise<string>;
+  remove(repoPath: string, worktreePath: string, label: string): Promise<void>;
 }
 export interface ProjectStore { list(): Promise<string[]>; add(path: string): Promise<void>; remove(path: string): Promise<void> }
 export interface WorkspaceFolders extends ChangeSource { folders(): string[] }

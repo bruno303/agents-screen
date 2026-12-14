@@ -17,6 +17,7 @@ const state = {
   contexts: {},
   workspaceFolders: undefined,
   terminals: [],
+  inputs: {},
   // event name -> live listener registrations, so tests can prove disposal
   subscriptions: {},
   reset() {
@@ -28,6 +29,7 @@ const state = {
     this.contexts = {};
     this.workspaceFolders = undefined;
     this.terminals.length = 0;
+    this.inputs = {};
     this.subscriptions = {};
   },
 };
@@ -81,6 +83,7 @@ module.exports = {
   TreeItemCollapsibleState: { None: 0, Collapsed: 1, Expanded: 2 },
   ExtensionMode: { Production: 1, Development: 2, Test: 3 },
   TerminalLocation: { Panel: 1, Editor: 2 },
+  ProgressLocation: { SourceControl: 1, Window: 10, Notification: 15 },
   Uri: { file: (fsPath) => ({ scheme: 'file', fsPath }) },
   window: {
     state: { focused: true },
@@ -110,11 +113,16 @@ module.exports = {
     },
     onDidChangeWindowState: trackedEvent('onDidChangeWindowState'),
     showOpenDialog: async () => undefined,
+    // Tests script the answers in state.inputs; undefined means the user cancelled.
+    showInputBox: async () => state.inputs.branch,
+    showQuickPick: async (items) => (state.inputs.base === undefined ? undefined : items.find((i) => i.label === state.inputs.base)),
+    withProgress: async (_options, task) => task(),
     showInformationMessage: async (message) => {
       state.messages.push(message);
     },
-    showWarningMessage: async (message) => {
+    showWarningMessage: async (message, ...rest) => {
       state.messages.push(message);
+      return state.inputs.confirm === undefined ? undefined : rest.find((r) => r === state.inputs.confirm);
     },
     showErrorMessage: async (message) => {
       state.messages.push(message);

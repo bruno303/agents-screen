@@ -122,6 +122,18 @@
         "title": "Show Diagnostics",
         "category": "Worktree Agents",
         "icon": "$(info)"
+      },
+      {
+        "command": "worktreeAgents.createWorktree",
+        "title": "Create Worktree…",
+        "category": "Worktree Agents",
+        "icon": "$(add)"
+      },
+      {
+        "command": "worktreeAgents.removeWorktree",
+        "title": "Remove Worktree",
+        "category": "Worktree Agents",
+        "icon": "$(trash)"
       }
     ],
     "menus": {
@@ -167,6 +179,21 @@
           "command": "worktreeAgents.revealInOS",
           "when": "view == worktreeAgents.projects && viewItem =~ /^(project|worktree)\\./",
           "group": "2_copy@2"
+        },
+        {
+          "command": "worktreeAgents.createWorktree",
+          "when": "view == worktreeAgents.projects && viewItem =~ /^project\\./",
+          "group": "inline@2"
+        },
+        {
+          "command": "worktreeAgents.createWorktree",
+          "when": "view == worktreeAgents.projects && viewItem =~ /^worktree\\.(primary|linked)$/",
+          "group": "1_open@2"
+        },
+        {
+          "command": "worktreeAgents.removeWorktree",
+          "when": "view == worktreeAgents.projects && viewItem == worktree.linked",
+          "group": "9_manage@1"
         }
       ],
       "commandPalette": [
@@ -192,6 +219,14 @@
         },
         {
           "command": "worktreeAgents.focusTerminal",
+          "when": "false"
+        },
+        {
+          "command": "worktreeAgents.createWorktree",
+          "when": "false"
+        },
+        {
+          "command": "worktreeAgents.removeWorktree",
           "when": "false"
         }
       ]

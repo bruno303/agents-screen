@@ -5,12 +5,16 @@ import { AddProject } from '../application/useCases/addProject';
 import { OpenWorktreeTerminal } from '../application/useCases/openWorktreeTerminal';
 import { DetectAgentTerminals } from '../application/useCases/detectAgentTerminals';
 import { FocusAgentTerminal } from '../application/useCases/focusAgentTerminal';
+import { CreateWorktree } from '../application/useCases/createWorktree';
 import { RemoveProject } from '../application/useCases/removeProject';
+import { RemoveWorktree } from '../application/useCases/removeWorktree';
 import type { SidebarModel } from '../domain/sidebarModel';
+import { worktreeLabel } from '../domain/worktree';
 import { NodePathResolver } from '../infrastructure/fs/nodePathResolver';
 import { runFile } from '../infrastructure/exec/runFile';
 import { GitCliGateway } from '../infrastructure/git/gitCli';
-import { vscodeGitPath } from '../infrastructure/vscode/gitExtension';
+import { GitExtensionWorktreeWriter } from '../infrastructure/git/gitExtensionWriter';
+import { tryGetGitApi, vscodeGitPath } from '../infrastructure/vscode/gitExtension';
 import { GlobalStateProjectStore } from '../infrastructure/vscode/globalStateProjectStore';
 import { OutputLogger } from '../infrastructure/vscode/outputLogger';
 import { VscodeSettings } from '../infrastructure/vscode/vscodeSettings';
@@ -22,7 +26,7 @@ import { registerCommands } from './vscode/commands';
 import { formatDetectionTrace } from './vscode/diagnostics';
 import { ProjectsTreeProvider } from './vscode/projectsTreeProvider';
 import { RefreshScheduler } from './vscode/refreshScheduler';
-import { buildTree, childrenOf, type TreeNode } from './vscode/treeNodes';
+import type { TreeNode } from './vscode/treeNodes';
 
 const VIEW_ID = 'worktreeAgents.projects';
 
@@ -33,6 +37,8 @@ export interface TestApi {
   refreshAgents(): Promise<void>;
   model(): SidebarModel;
   worktreeNode(path: string): TreeNode | undefined;
+  createWorktree(repoPath: string, branch: string, base: string): Promise<string>;
+  removeWorktree(repoPath: string, worktreePath: string): Promise<void>;
 }
 
 class EmptyProjectsProvider implements vscode.TreeDataProvider<never> {
@@ -91,11 +97,24 @@ export function activate(context: vscode.ExtensionContext): TestApi | undefined 
     ].join('\n');
   };
 
+  const writer = new GitExtensionWorktreeWriter(tryGetGitApi, vscode.Uri.file);
+  const createWorktree = new CreateWorktree({ git, writer });
+  const removeWorktree = new RemoveWorktree({ writer });
+
   const commands = registerCommands({
     addProject: new AddProject({ git, store, paths }),
     removeProject: new RemoveProject({ store }),
     openTerminal: new OpenWorktreeTerminal({ terminals, settings }),
     focusAgentTerminal: new FocusAgentTerminal({ terminals }),
+    createWorktree,
+    removeWorktree,
+    git,
+    refreshWorktrees: () => service.refreshWorktrees(),
+    revealWorktree: async (path) => {
+      const node = provider.findWorktree(path);
+      if (node) await view.reveal(node, { select: true, focus: true, expand: true });
+      return node;
+    },
     refresh: refreshAll,
     refreshAgents: () => service.refreshAgents(),
     diagnostics,
@@ -112,14 +131,14 @@ export function activate(context: vscode.ExtensionContext): TestApi | undefined 
     refreshAll,
     refreshAgents: () => service.refreshAgents(),
     model: () => service.current(),
-    worktreeNode: (path) => {
-      const stack = buildTree(service.current());
-      while (stack.length > 0) {
-        const node = stack.pop() as TreeNode;
-        if (node.kind === 'worktree' && node.worktree.worktree.path === path) return node;
-        stack.push(...childrenOf(node));
-      }
-      return undefined;
+    worktreeNode: (path) => provider.findWorktree(path),
+    createWorktree: (repoPath, branch, base) => createWorktree.execute({ repoPath, branch, base }),
+    removeWorktree: async (repoPath, worktreePath) => {
+      await service.refreshWorktrees();
+      const node = provider.findWorktree(worktreePath);
+      if (node?.kind !== 'worktree') throw new Error(`No worktree at ${worktreePath}`);
+      await removeWorktree.execute({ repoPath, worktree: node.worktree.worktree, label: worktreeLabel(node.worktree.worktree) });
+      await service.refreshWorktrees();
     },
   };
 }

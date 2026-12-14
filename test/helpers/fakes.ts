@@ -1,7 +1,7 @@
 import { NotAGitRepositoryError } from '../../src/application/errors';
 import type {
   CwdResolver, Disposable, GitGateway, Logger, PathResolver, ProcessSnapshotProvider, ProjectStore, Settings, TerminalGateway,
-  TerminalLocation, TerminalOpener, TerminalSnapshot, WorkspaceFolders,
+  TerminalLocation, TerminalOpener, TerminalSnapshot, WorkspaceFolders, RepoRefs, WorktreeWriter,
 } from '../../src/application/ports';
 import { DEFAULT_AGENTS, type AgentDefinition } from '../../src/domain/agents';
 import type { ProcessInfo } from '../../src/domain/processes';
@@ -21,6 +21,16 @@ class Emitter {
 }
 
 export class FakeGit implements GitGateway {
+  refs: RepoRefs = { localBranches: ['main'], remoteBranches: [] };
+  // name -> message; any other name is valid.
+  invalidNames = new Map<string, string>();
+  validated: string[] = [];
+  async listRefs(_repoPath: string): Promise<RepoRefs> { return this.refs; }
+  async validateBranchName(_repoPath: string, name: string): Promise<string | undefined> {
+    this.validated.push(name);
+    return this.invalidNames.get(name);
+  }
+
   // path -> worktrees (primary first); missing key => not a repository.
   repos = new Map<string, Worktree[]>();
   failures = new Map<string, Error>();
@@ -45,6 +55,21 @@ export class FakeGit implements GitGateway {
     } finally {
       this.inFlight--;
     }
+  }
+}
+
+export class FakeWriter implements WorktreeWriter {
+  created: { repoPath: string; branch: string; base: string }[] = [];
+  removed: { repoPath: string; worktreePath: string; label: string }[] = [];
+  error: Error | undefined;
+  async create(repoPath: string, request: { branch: string; base: string }): Promise<string> {
+    if (this.error) throw this.error;
+    this.created.push({ repoPath, ...request });
+    return `${repoPath}.worktrees/${request.branch.replaceAll('/', '-')}`;
+  }
+  async remove(repoPath: string, worktreePath: string, label: string): Promise<void> {
+    if (this.error) throw this.error;
+    this.removed.push({ repoPath, worktreePath, label });
   }
 }
 

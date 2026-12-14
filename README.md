@@ -2,13 +2,12 @@
 
 A VS Code extension (Linux and macOS) that approximates Orca's sidebar: several git projects, each with its primary checkout and linked worktrees, and the terminals in which a coding agent (`claude`, `opencode`) is running, listed under the worktree they run in.
 
-Status: under construction. Creating and removing worktrees is not implemented yet.
-
 ## Features so far
 
 - A **Worktree Agents** view in the Activity Bar listing projects and their worktrees (primary first).
 - Projects come from your own list (`Add Project...`) plus the folders of the open workspace.
 - Terminals running `claude` or `opencode` appear under the worktree they run in; clicking one focuses it. The Activity Bar icon shows how many there are.
+- **Create** a worktree from the `+` button on a project (branch name, then base ref) and **remove** linked worktrees from their context menu. Both go through the built-in Git extension, so `git.worktreeIncludeFiles`, `git.worktreeSymlinkFolders` and `runOn: worktreeCreated` tasks apply; the Git extension must be enabled. Removing a dirty worktree shows the Git extension's own Force Delete prompt; agent terminals in a removed worktree are not closed.
 - Per project or worktree: open a terminal there, open in a new window, copy the path, reveal in the file manager.
 
 ## Requirements

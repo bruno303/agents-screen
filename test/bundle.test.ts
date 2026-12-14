@@ -28,6 +28,7 @@ interface StubState {
   subscriptions: Record<string, Set<unknown> | undefined>;
   executed: { id: string; args: unknown[] }[];
   messages: string[];
+  inputs: { branch?: string; base?: string; confirm?: string };
   commands: Map<string, unknown>;
   contexts: Record<string, unknown>;
   workspaceFolders: { uri: { scheme: string; fsPath: string } }[] | undefined;
@@ -38,6 +39,8 @@ interface TestApi {
   refreshAll(): Promise<void>;
   refreshAgents(): Promise<void>;
   worktreeNode(path: string): unknown;
+  createWorktree(repoPath: string, branch: string, base: string): Promise<string>;
+  removeWorktree(repoPath: string, worktreePath: string): Promise<void>;
 }
 
 interface BundleModule {
@@ -147,6 +150,56 @@ describe('built extension bundle', () => {
       expect(children.map((child) => provider.getTreeItem(child).contextValue)).toEqual(['worktree.primary', 'worktree.linked']);
       expect(provider.getParent(children[1])).toEqual(roots[0]);
       expect(api?.worktreeNode(fixture.worktree)).toBeDefined();
+      disposeAll(context);
+    } finally {
+      fixture.dispose();
+    }
+  });
+
+  it('reports a disabled Git extension when creating a worktree from the command', async () => {
+    const fixture = createPrimaryWithLinked();
+    try {
+      stub.workspaceFolders = [{ uri: { scheme: 'file', fsPath: fixture.main } }];
+      stub.inputs = { branch: 'feat/new', base: 'main' };
+      const context = makeContext(EXTENSION_MODE_TEST);
+      const api = bundle.activate(context);
+      await api?.refreshAll();
+
+      const provider = stub.treeViews[0].options.treeDataProvider;
+      const create = stub.commands.get('worktreeAgents.createWorktree') as (node: unknown) => Promise<void>;
+      await create(provider.getChildren()[0]);
+
+      expect(stub.messages.some((m) => m.includes('built-in Git extension is disabled'))).toBe(true);
+      await expect(api?.createWorktree(fixture.main, 'feature', 'main')).rejects.toThrow('Branch already exists');
+      disposeAll(context);
+    } finally {
+      fixture.dispose();
+    }
+  });
+
+  it('asks for confirmation before removing a worktree and refuses the primary', async () => {
+    const fixture = createPrimaryWithLinked();
+    try {
+      stub.workspaceFolders = [{ uri: { scheme: 'file', fsPath: fixture.main } }];
+      const context = makeContext(EXTENSION_MODE_TEST);
+      const api = bundle.activate(context);
+      await api?.refreshAll();
+
+      const provider = stub.treeViews[0].options.treeDataProvider;
+      const [primary, linked] = provider.getChildren(provider.getChildren()[0]);
+      const remove = stub.commands.get('worktreeAgents.removeWorktree') as (node: unknown) => Promise<void>;
+
+      // Cancelled confirmation: nothing is attempted.
+      await remove(linked);
+      expect(stub.messages.some((m) => m.includes('disabled'))).toBe(false);
+
+      stub.inputs = { confirm: 'Remove' };
+      await remove(linked);
+      expect(stub.messages.some((m) => m.includes('built-in Git extension is disabled'))).toBe(true);
+
+      stub.messages.length = 0;
+      await remove(primary);
+      expect(stub.messages).toContain('Select a linked worktree in the Worktree Agents view.');
       disposeAll(context);
     } finally {
       fixture.dispose();
