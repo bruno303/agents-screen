@@ -328,6 +328,8 @@
   "scripts": {
     "vscode:prepublish": "node esbuild.mjs --production",
     "build": "node esbuild.mjs",
+    "build:e2e": "node esbuild.mjs --e2e",
+    "test:e2e": "npm run build && npm run build:e2e && node dist-e2e/runTests.js",
     "watch": "node esbuild.mjs --watch",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
@@ -341,6 +343,7 @@
     "@eslint/js": "^10.0.1",
     "@types/node": "^24",
     "@types/vscode": "1.140.0",
+    "@vscode/test-electron": "^3.1.0",
     "@vscode/vsce": "^4.0.0",
     "esbuild": "^0.28.2",
     "eslint": "^10.12.0",

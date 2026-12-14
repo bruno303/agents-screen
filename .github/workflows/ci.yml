@@ -15,9 +15,14 @@ concurrency:
 
 jobs:
   verify:
-    name: lint, typecheck, test, package
-    runs-on: ubuntu-latest
+    name: verify (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        # macOS runs the same tests so the ps/lsof adapters meet a real Mac.
+        os: [ubuntu-latest, macos-latest]
 
     steps:
       - name: Checkout
@@ -45,11 +50,47 @@ jobs:
         run: npm test
 
       - name: Package extension
+        if: matrix.os == 'ubuntu-latest'
         run: npm run package
 
       - name: Upload the packaged extension
+        if: matrix.os == 'ubuntu-latest'
         uses: actions/upload-artifact@v7
         with:
           name: vsix
           path: '*.vsix'
           if-no-files-found: error
+
+  e2e:
+    name: e2e (${{ matrix.os }}, VS Code ${{ matrix.vscode }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        # 1.141.0 is the engines floor; stable catches newer breakage.
+        vscode: ['1.141.0', 'stable']
+    env:
+      VSCODE_VERSION: ${{ matrix.vscode }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: E2E (Linux)
+        if: runner.os == 'Linux'
+        run: xvfb-run -a npm run test:e2e
+
+      - name: E2E (macOS)
+        if: runner.os == 'macOS'
+        run: npm run test:e2e

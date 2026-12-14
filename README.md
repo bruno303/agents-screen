@@ -2,7 +2,7 @@
 
 A VS Code extension (Linux and macOS) that approximates Orca's sidebar: several git projects, each with its primary checkout and linked worktrees, and the terminals in which a coding agent (`claude`, `opencode`) is running, listed under the worktree they run in.
 
-## Features so far
+## Features
 
 - A **Worktree Agents** view in the Activity Bar listing projects and their worktrees (primary first).
 - Projects come from your own list (`Add Project...`) plus the folders of the open workspace.
@@ -14,6 +14,7 @@ A VS Code extension (Linux and macOS) that approximates Orca's sidebar: several 
 
 - VS Code `^1.141.0` on Linux or macOS (Windows is not supported).
 - `git` on the machine; a trusted workspace (the extension is disabled in Restricted Mode).
+- The built-in Git extension enabled, for creating and removing worktrees.
 
 ## Usage
 
@@ -40,3 +41,30 @@ Add a launcher that hides the real binary, for example a Node wrapper, in `setti
 Limits: agents inside tmux, screen, ssh or docker are not descendants of the terminal's shell and are not detected; terminals belong to one VS Code window, so other windows are not aggregated; no working/idle status is shown.
 
 Run **Worktree Agents: Show Diagnostics** to print the platform, the process adapters, the git version, the effective agent definitions and the last detection (per terminal: shell pid, matches with redacted command lines, resolved directory) to the output channel. Use it to find out why a terminal is not detected.
+
+## Settings
+
+| Setting | Default | Description |
+|---|---|---|
+| `worktreeAgents.terminalLocation` | `panel` | Where terminals opened from the view are created (`panel` or `editor`). |
+| `worktreeAgents.agents` | Claude Code, OpenCode | Agent definitions: `id`, `label`, `processNames`, `ignoreSubcommands`, `argsPatterns`. |
+| `worktreeAgents.pollIntervalMs` | `3000` | How often terminals are inspected for agents (minimum 1000). |
+
+## Limits
+
+- Windows is not supported.
+- Agents inside tmux, screen, ssh or docker are not detected.
+- Terminals belong to one VS Code window; other windows are not aggregated.
+- The extension is disabled in untrusted workspaces (Restricted Mode).
+- Creating and removing worktrees needs the built-in Git extension.
+
+## Troubleshooting
+
+If a terminal running an agent is not listed, run **Worktree Agents: Show Diagnostics** and read the output channel: it shows each terminal's shell pid, the matched processes and where the working directory came from. A launcher that hides the real binary needs an `argsPatterns` entry.
+
+## Development
+
+- Press F5 ("Run Extension") to start an extension host; `bash scripts/make-fixture.sh` builds a demo repository.
+- `npm ci && npm run ci` runs lint, typecheck and tests.
+- `npm run test:e2e` runs the smoke test in a real VS Code (downloads VS Code; needs a display, on Linux for example `xvfb-run -a npm run test:e2e`). Set `VSCODE_VERSION` to pick a version.
+- `npm run package` builds the `.vsix`; install it with `code --install-extension vscode-worktree-agents-0.1.0.vsix`.

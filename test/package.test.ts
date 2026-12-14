@@ -99,6 +99,11 @@ describe('manifest invariants', () => {
     expect(manifest.dependencies).toBeUndefined();
   });
 
+  it('keeps the E2E tooling out of the published package', () => {
+    expect(manifest.devDependencies['@vscode/test-electron']).toBeTruthy();
+    expect(publishedFiles().filter((file) => file.startsWith('dist-e2e/') || file.startsWith('test/'))).toEqual([]);
+  });
+
   it('has the standard scripts', () => {
     for (const script of [
       'vscode:prepublish',
@@ -111,6 +116,8 @@ describe('manifest invariants', () => {
       'test:watch',
       'ci',
       'package',
+      'build:e2e',
+      'test:e2e',
     ]) {
       expect(manifest.scripts[script], script).toBeTruthy();
     }
