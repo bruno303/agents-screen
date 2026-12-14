@@ -1,16 +1,46 @@
 import * as vscode from 'vscode';
-import type { Disposable, Settings, TerminalLocation } from '../../application/ports';
-import { CONFIG_SECTION, DEFAULT_TERMINAL_LOCATION, TERMINAL_LOCATION_KEY, TERMINAL_LOCATION_SETTING } from './settingKeys';
+import type { Disposable, Logger, Settings, TerminalLocation } from '../../application/ports';
+import { parseAgentDefinitions, type AgentDefinition } from '../../domain/agents';
+import {
+  AGENTS_KEY, AGENTS_SETTING, CONFIG_SECTION, DEFAULT_POLL_INTERVAL_MS, DEFAULT_TERMINAL_LOCATION, MIN_POLL_INTERVAL_MS,
+  POLL_INTERVAL_KEY, POLL_INTERVAL_SETTING, TERMINAL_LOCATION_KEY, TERMINAL_LOCATION_SETTING,
+} from './settingKeys';
 
 export class VscodeSettings implements Settings {
+  // agents() runs on every poll; without this a bad setting would flood the log.
+  private readonly reported = new Set<string>();
+
+  constructor(private readonly logger?: Logger) {}
+
   terminalLocation(): TerminalLocation {
     const value = vscode.workspace.getConfiguration(CONFIG_SECTION).get<unknown>(TERMINAL_LOCATION_KEY);
     return value === 'editor' || value === 'panel' ? value : DEFAULT_TERMINAL_LOCATION;
   }
 
+  agents(): AgentDefinition[] {
+    const value = vscode.workspace.getConfiguration(CONFIG_SECTION).get<unknown>(AGENTS_KEY);
+    const { agents, errors } = parseAgentDefinitions(value);
+    for (const error of errors) {
+      if (this.reported.has(error)) continue;
+      this.reported.add(error);
+      this.logger?.warn(error);
+    }
+    return agents;
+  }
+
+  pollIntervalMs(): number {
+    const value = vscode.workspace.getConfiguration(CONFIG_SECTION).get<unknown>(POLL_INTERVAL_KEY);
+    const n = typeof value === 'number' && Number.isFinite(value) ? value : DEFAULT_POLL_INTERVAL_MS;
+    return Math.max(MIN_POLL_INTERVAL_MS, n);
+  }
+
   onDidChange(listener: () => void): Disposable {
     return vscode.workspace.onDidChangeConfiguration((event) => {
-      if (event.affectsConfiguration(TERMINAL_LOCATION_SETTING)) listener();
+      if (
+        event.affectsConfiguration(TERMINAL_LOCATION_SETTING) ||
+        event.affectsConfiguration(AGENTS_SETTING) ||
+        event.affectsConfiguration(POLL_INTERVAL_SETTING)
+      ) listener();
     });
   }
 }

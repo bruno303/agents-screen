@@ -187,6 +187,84 @@
           "default": "panel",
           "scope": "application",
           "description": "Where terminals opened from the Worktree Agents view are created."
+        },
+        "worktreeAgents.agents": {
+          "type": "array",
+          "default": [
+            {
+              "id": "claude",
+              "label": "Claude Code",
+              "processNames": [
+                "claude"
+              ],
+              "ignoreSubcommands": [],
+              "argsPatterns": []
+            },
+            {
+              "id": "opencode",
+              "label": "OpenCode",
+              "processNames": [
+                "opencode"
+              ],
+              "ignoreSubcommands": [
+                "serve",
+                "web"
+              ],
+              "argsPatterns": []
+            }
+          ],
+          "scope": "application",
+          "description": "Agents recognised under terminal shells. A process matches when the basename of its command or first argument equals a processNames entry (and its first subcommand is not in ignoreSubcommands), or when its arguments match an argsPatterns regular expression.",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "label",
+              "processNames"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Stable identifier."
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Name shown in the view."
+              },
+              "processNames": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "minItems": 1,
+                "description": "Executable basenames to match."
+              },
+              "ignoreSubcommands": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "First subcommands that mark a headless run, e.g. serve."
+              },
+              "argsPatterns": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Regular expressions tested against the full command line, for wrapper launchers."
+              }
+            }
+          }
+        },
+        "worktreeAgents.pollIntervalMs": {
+          "type": "number",
+          "default": 3000,
+          "minimum": 1000,
+          "scope": "application",
+          "description": "How often, in milliseconds, terminals are inspected for running agents."
         }
       }
     }

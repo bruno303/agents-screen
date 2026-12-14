@@ -1,7 +1,10 @@
 import { NotAGitRepositoryError } from '../../src/application/errors';
 import type {
-  Disposable, GitGateway, Logger, PathResolver, ProjectStore, Settings, TerminalLocation, TerminalOpener, WorkspaceFolders,
+  CwdResolver, Disposable, GitGateway, Logger, PathResolver, ProcessSnapshotProvider, ProjectStore, Settings, TerminalGateway,
+  TerminalLocation, TerminalOpener, TerminalSnapshot, WorkspaceFolders,
 } from '../../src/application/ports';
+import { DEFAULT_AGENTS, type AgentDefinition } from '../../src/domain/agents';
+import type { ProcessInfo } from '../../src/domain/processes';
 import type { Worktree } from '../../src/domain/worktree';
 
 export function wt(path: string, opts: Partial<Worktree> = {}): Worktree {
@@ -69,7 +72,42 @@ export class FakeTerminals implements TerminalOpener {
 
 export class FakeSettings extends Emitter implements Settings {
   location: TerminalLocation = 'panel';
+  agentDefs: AgentDefinition[] = DEFAULT_AGENTS.map((a) => ({ ...a }));
+  pollMs = 3000;
   terminalLocation(): TerminalLocation { return this.location; }
+  agents(): AgentDefinition[] { return this.agentDefs; }
+  pollIntervalMs(): number { return this.pollMs; }
+}
+
+export class FakeProcessSnapshot implements ProcessSnapshotProvider {
+  calls = 0;
+  error: Error | undefined;
+  constructor(public processes: ProcessInfo[] = []) {}
+  async snapshot(): Promise<ProcessInfo[]> {
+    this.calls++;
+    if (this.error) throw this.error;
+    return this.processes;
+  }
+}
+
+export class FakeCwdResolver implements CwdResolver {
+  calls: number[][] = [];
+  constructor(public cwds = new Map<number, string>()) {}
+  async cwdOf(pids: number[]): Promise<Map<number, string>> {
+    this.calls.push([...pids]);
+    return new Map(pids.flatMap((pid) => (this.cwds.has(pid) ? [[pid, this.cwds.get(pid) as string] as [number, string]] : [])));
+  }
+}
+
+export class FakeTerminalGateway extends Emitter implements TerminalGateway {
+  focused: string[] = [];
+  constructor(public terminals: TerminalSnapshot[] = []) { super(); }
+  async list(): Promise<TerminalSnapshot[]> { return this.terminals; }
+  focus(terminalId: string): boolean {
+    this.focused.push(terminalId);
+    return this.terminals.some((t) => t.id === terminalId);
+  }
+  count(): number { return this.terminals.length; }
 }
 
 export class MemoryLogger implements Logger {

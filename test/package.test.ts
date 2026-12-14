@@ -2,7 +2,8 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { CONFIG_SECTION, TERMINAL_LOCATION_SETTING } from '../src/infrastructure/vscode/settingKeys';
+import { DEFAULT_AGENTS } from '../src/domain/agents';
+import { AGENTS_SETTING, CONFIG_SECTION, POLL_INTERVAL_SETTING, TERMINAL_LOCATION_SETTING } from '../src/infrastructure/vscode/settingKeys';
 
 /**
  * `vsce` ships every file that .vscodeignore does not exclude, so adding a dev
@@ -35,7 +36,7 @@ interface Manifest {
     commands: { command: string; category?: string }[];
     menus: Record<string, { command: string; when?: string }[]>;
     viewsWelcome: { contents: string; when?: string }[];
-    configuration: { properties: Record<string, unknown> };
+    configuration: { properties: Record<string, { default?: unknown; minimum?: number }> };
   };
 }
 
@@ -165,7 +166,19 @@ describe('contributions agree with the code', () => {
   });
 
   it('declares exactly the settings the code reads', () => {
-    expect(Object.keys(manifest.contributes.configuration.properties)).toEqual([TERMINAL_LOCATION_SETTING]);
+    expect(Object.keys(manifest.contributes.configuration.properties).sort()).toEqual(
+      [TERMINAL_LOCATION_SETTING, AGENTS_SETTING, POLL_INTERVAL_SETTING].sort(),
+    );
+  });
+
+  it('defaults worktreeAgents.agents to DEFAULT_AGENTS', () => {
+    expect(manifest.contributes.configuration.properties[AGENTS_SETTING].default).toEqual(DEFAULT_AGENTS);
+  });
+
+  it('bounds the poll interval at 1000 ms', () => {
+    const prop = manifest.contributes.configuration.properties[POLL_INTERVAL_SETTING];
+    expect(prop.default).toBe(3000);
+    expect(prop.minimum).toBe(1000);
   });
 });
 
