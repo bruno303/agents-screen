@@ -1,0 +1,8 @@
+node_modules/
+dist/
+dist-e2e/
+*.vsix
+.vscode-test/
+.fixtures/
+.npm-cache/
+npm-debug.log*
