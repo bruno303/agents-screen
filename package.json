@@ -110,6 +110,18 @@
         "title": "Reveal in File Manager",
         "category": "Worktree Agents",
         "icon": "$(folder-opened)"
+      },
+      {
+        "command": "worktreeAgents.focusTerminal",
+        "title": "Focus Agent Terminal",
+        "category": "Worktree Agents",
+        "icon": "$(terminal)"
+      },
+      {
+        "command": "worktreeAgents.diagnostics",
+        "title": "Show Diagnostics",
+        "category": "Worktree Agents",
+        "icon": "$(info)"
       }
     ],
     "menus": {
@@ -123,6 +135,11 @@
           "command": "worktreeAgents.refresh",
           "when": "view == worktreeAgents.projects",
           "group": "navigation@2"
+        },
+        {
+          "command": "worktreeAgents.diagnostics",
+          "when": "view == worktreeAgents.projects",
+          "group": "9_diagnostics@1"
         }
       ],
       "view/item/context": [
@@ -171,6 +188,10 @@
         },
         {
           "command": "worktreeAgents.revealInOS",
+          "when": "false"
+        },
+        {
+          "command": "worktreeAgents.focusTerminal",
           "when": "false"
         }
       ]

@@ -16,6 +16,9 @@ const state = {
   commands: new Map(),
   contexts: {},
   workspaceFolders: undefined,
+  terminals: [],
+  // event name -> live listener registrations, so tests can prove disposal
+  subscriptions: {},
   reset() {
     this.outputChannels.length = 0;
     this.treeViews.length = 0;
@@ -24,6 +27,8 @@ const state = {
     this.commands.clear();
     this.contexts = {};
     this.workspaceFolders = undefined;
+    this.terminals.length = 0;
+    this.subscriptions = {};
   },
 };
 
@@ -31,6 +36,14 @@ globalThis.__vscodeStub = state;
 
 const disposable = { dispose() {} };
 const noEvent = () => disposable;
+
+function trackedEvent(name) {
+  return (listener) => {
+    const set = (state.subscriptions[name] ??= new Set());
+    set.add(listener);
+    return { dispose: () => set.delete(listener) };
+  };
+}
 
 class EventEmitter {
   constructor() {
@@ -82,12 +95,20 @@ module.exports = {
         dispose() {},
       };
     },
+    get terminals() {
+      return state.terminals;
+    },
+    onDidOpenTerminal: trackedEvent('onDidOpenTerminal'),
+    onDidCloseTerminal: trackedEvent('onDidCloseTerminal'),
+    onDidChangeTerminalShellIntegration: trackedEvent('onDidChangeTerminalShellIntegration'),
+    onDidStartTerminalShellExecution: trackedEvent('onDidStartTerminalShellExecution'),
+    onDidEndTerminalShellExecution: trackedEvent('onDidEndTerminalShellExecution'),
     createTreeView(id, options) {
-      const view = { id, options, visible: true, onDidChangeVisibility: noEvent, dispose() {} };
+      const view = { id, options, visible: true, badge: undefined, onDidChangeVisibility: noEvent, dispose() {} };
       state.treeViews.push(view);
       return view;
     },
-    onDidChangeWindowState: noEvent,
+    onDidChangeWindowState: trackedEvent('onDidChangeWindowState'),
     showOpenDialog: async () => undefined,
     showInformationMessage: async (message) => {
       state.messages.push(message);

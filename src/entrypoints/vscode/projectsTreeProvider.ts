@@ -11,6 +11,7 @@ const COLLAPSIBLE: Record<NodeDescriptor['collapsible'], vscode.TreeItemCollapsi
 export class ProjectsTreeProvider implements vscode.TreeDataProvider<TreeNode>, vscode.Disposable {
   private readonly emitter = new vscode.EventEmitter<TreeNode | undefined>();
   private readonly subscription: { dispose(): void };
+  private badgeSubscription: { dispose(): void } | undefined;
   readonly onDidChangeTreeData = this.emitter.event;
 
   constructor(
@@ -18,6 +19,16 @@ export class ProjectsTreeProvider implements vscode.TreeDataProvider<TreeNode>, 
     private readonly home: string,
   ) {
     this.subscription = service.onDidChange(() => { this.emitter.fire(undefined); });
+  }
+
+  // The badge lives on the view, which is created after the provider.
+  bindBadge(view: { badge?: vscode.ViewBadge | undefined }): void {
+    const apply = (): void => {
+      const count = this.service.current().agentCount;
+      view.badge = count > 0 ? { value: count, tooltip: `${count} agent terminal${count === 1 ? '' : 's'}` } : undefined;
+    };
+    apply();
+    this.badgeSubscription = this.service.onDidChange(apply);
   }
 
   getChildren(element?: TreeNode): TreeNode[] {
@@ -35,6 +46,7 @@ export class ProjectsTreeProvider implements vscode.TreeDataProvider<TreeNode>, 
 
   dispose(): void {
     this.subscription.dispose();
+    this.badgeSubscription?.dispose();
     this.emitter.dispose();
   }
 }

@@ -1,4 +1,5 @@
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { copyFileSync, symlinkSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -16,13 +17,15 @@ const STUB = resolve(process.cwd(), 'test/helpers/vscodeStub.cjs');
 
 interface TreeProviderLike {
   getChildren(element?: unknown): unknown[];
-  getTreeItem(element: unknown): { label: string; contextValue?: string; id?: string };
+  getTreeItem(element: unknown): { label: string; contextValue?: string; id?: string; command?: { command: string; arguments: unknown[] } };
   getParent(element: unknown): unknown;
 }
 
 interface StubState {
   outputChannels: string[];
-  treeViews: { id: string; options: { treeDataProvider: TreeProviderLike } }[];
+  treeViews: { id: string; badge?: { value: number; tooltip: string }; options: { treeDataProvider: TreeProviderLike } }[];
+  terminals: unknown[];
+  subscriptions: Record<string, Set<unknown> | undefined>;
   executed: { id: string; args: unknown[] }[];
   messages: string[];
   commands: Map<string, unknown>;
@@ -33,6 +36,7 @@ interface StubState {
 
 interface TestApi {
   refreshAll(): Promise<void>;
+  refreshAgents(): Promise<void>;
   worktreeNode(path: string): unknown;
 }
 
@@ -147,6 +151,71 @@ describe('built extension bundle', () => {
     } finally {
       fixture.dispose();
     }
+  });
+
+  it('registers and disposes the agent poller subscriptions', () => {
+    const context = makeContext();
+    bundle.activate(context);
+    expect(stub.subscriptions['onDidOpenTerminal']?.size).toBe(1);
+    disposeAll(context);
+    expect(stub.subscriptions['onDidOpenTerminal']?.size).toBe(0);
+  });
+
+  it('shows a detected agent under its worktree, sets the badge and focuses the terminal', async () => {
+    const fixture = createPrimaryWithLinked();
+    const bin = mkdtempSync(join(tmpdir(), 'wa-bundle-agent-'));
+    // A symlink to node named like the agent: its argv0 basename is what the matcher sees.
+    const hold = join(bin, 'hold.js');
+    writeFileSync(hold, 'setTimeout(() => {}, 120000);\n');
+    symlinkSync(process.execPath, join(bin, 'claude'));
+    const shell = spawn('sh', ['-c', `"${join(bin, 'claude')}" "${hold}" & wait`], { cwd: fixture.worktree, detached: true, stdio: 'ignore' });
+    const shown: unknown[] = [];
+    try {
+      // Give sh time to start the child; detection only needs it to exist.
+      await new Promise((r) => setTimeout(r, 500));
+      stub.workspaceFolders = [{ uri: { scheme: 'file', fsPath: fixture.main } }];
+      stub.terminals.push({ name: 'agent shell', creationOptions: {}, processId: Promise.resolve(shell.pid), exitStatus: undefined, show: (...args: unknown[]) => { shown.push(args); } });
+      const context = makeContext(EXTENSION_MODE_TEST);
+      const api = bundle.activate(context);
+      await api?.refreshAll();
+
+      expect(stub.treeViews[0].badge).toEqual({ value: 1, tooltip: '1 agent terminal' });
+      const provider = stub.treeViews[0].options.treeDataProvider;
+      const worktree = provider.getChildren(provider.getChildren()[0])[1];
+      const [agentNode] = provider.getChildren(worktree);
+      const item = provider.getTreeItem(agentNode);
+      expect(item.contextValue).toBe('agentTerminal');
+      expect(item.command?.command).toBe('worktreeAgents.focusTerminal');
+
+      const focus = stub.commands.get('worktreeAgents.focusTerminal') as (id: string) => Promise<void>;
+      await focus(item.command?.arguments[0] as string);
+      expect(shown).toEqual([[false]]);
+
+      disposeAll(context);
+    } finally {
+      if (shell.pid !== undefined) process.kill(-shell.pid, 'SIGKILL');
+      rmSync(bin, { recursive: true, force: true });
+      fixture.dispose();
+    }
+  });
+
+  it('tells the user when the terminal behind a node is gone', async () => {
+    const context = makeContext();
+    bundle.activate(context);
+    const focus = stub.commands.get('worktreeAgents.focusTerminal') as (id: string) => Promise<void>;
+    await focus('terminal-404');
+    expect(stub.messages).toContain('That terminal is no longer open.');
+    disposeAll(context);
+  });
+
+  it('prints diagnostics to the output channel', async () => {
+    const context = makeContext();
+    bundle.activate(context);
+    const run = stub.commands.get('worktreeAgents.diagnostics') as () => Promise<void>;
+    await run();
+    expect(stub.messages.some((m) => m.startsWith('Platform: '))).toBe(true);
+    expect(stub.messages.some((m) => m.includes('Detection') || m.includes('No detection'))).toBe(true);
+    disposeAll(context);
   });
 
   it('registers no commands on an unsupported platform', () => {

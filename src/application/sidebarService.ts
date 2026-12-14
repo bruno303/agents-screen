@@ -1,7 +1,8 @@
 import { mergeProjects, type Project, type ProjectSource } from '../domain/project';
-import { buildSidebarModel, type SidebarModel } from '../domain/sidebarModel';
+import { buildSidebarModel, type AgentTerminal, type SidebarModel } from '../domain/sidebarModel';
 import type { Worktree } from '../domain/worktree';
 import { NotAGitRepositoryError } from './errors';
+import type { DetectAgentTerminals, DetectionTrace } from './useCases/detectAgentTerminals';
 import type { ChangeSource, Disposable, GitGateway, Logger, PathResolver, ProjectStore, WorkspaceFolders } from './ports';
 
 const MAX_IN_FLIGHT = 4;
@@ -12,8 +13,12 @@ export class SidebarService implements ChangeSource {
   private model: SidebarModel = { projects: [], unassigned: [], agentCount: 0 };
   private serialized = JSON.stringify(this.model);
   private readonly listeners = new Set<() => void>();
-  private running: Promise<void> | undefined;
-  private rerun = false;
+  private readonly worktreeRuns = coalesced(() => this.loadWorktrees());
+  private readonly agentRuns = coalesced(() => this.loadAgents());
+  // Kept apart so a failed refresh of one side never discards the other's last good data.
+  private loaded: Loaded[] = [];
+  private agents: AgentTerminal[] = [];
+  private trace: DetectionTrace | undefined;
 
   constructor(
     private readonly deps: {
@@ -22,6 +27,8 @@ export class SidebarService implements ChangeSource {
       git: GitGateway;
       paths: PathResolver;
       logger: Logger;
+      // Optional so worktree-only consumers need no terminal plumbing.
+      detect?: DetectAgentTerminals;
     },
   ) {}
 
@@ -35,26 +42,18 @@ export class SidebarService implements ChangeSource {
 
   // Calls during a run collapse into a single trailing run.
   refreshWorktrees(): Promise<void> {
-    if (this.running) {
-      this.rerun = true;
-      return this.running;
-    }
-    this.running = (async () => {
-      try {
-        do {
-          this.rerun = false;
-          await this.runOnce();
-        } while (this.rerun);
-      } finally {
-        this.running = undefined;
-      }
-    })();
-    return this.running;
+    return this.worktreeRuns();
   }
 
-  private async runOnce(): Promise<void> {
+  refreshAgents(): Promise<void> {
+    return this.agentRuns();
+  }
+
+  lastTrace(): DetectionTrace | undefined { return this.trace; }
+
+  private async loadWorktrees(): Promise<void> {
     try {
-      const { store, workspace, logger } = this.deps;
+      const { store, workspace } = this.deps;
       const candidates: { path: string; source: ProjectSource }[] = [
         ...(await store.list()).map((path) => ({ path, source: 'registry' as const })),
         ...workspace.folders().map((path) => ({ path, source: 'workspace' as const })),
@@ -64,21 +63,35 @@ export class SidebarService implements ChangeSource {
 
       const bySource = (s: ProjectSource) => entries.filter((e) => e.project.source === s);
       const merged = mergeProjects(bySource('registry').map((e) => e.project), bySource('workspace').map((e) => e.project));
-      const projects = merged.map((project) => {
-        const entry = entries.find((e) => e.project === project) as Loaded;
-        return entry;
-      });
-
-      const next = buildSidebarModel({ projects, agentTerminals: [] });
-      const serialized = JSON.stringify(next);
-      if (serialized === this.serialized) return;
-      this.model = next;
-      this.serialized = serialized;
-      for (const l of [...this.listeners]) {
-        try { l(); } catch (e) { logger.error(`Sidebar listener failed: ${errorText(e)}`); }
-      }
+      this.loaded = merged.map((project) => entries.find((e) => e.project === project) as Loaded);
+      this.publish();
     } catch (e) {
       this.deps.logger.error(`Refreshing worktrees failed: ${errorText(e)}`);
+    }
+  }
+
+  private async loadAgents(): Promise<void> {
+    const { detect, logger } = this.deps;
+    if (!detect) return;
+    try {
+      const result = await detect.execute();
+      this.trace = result.trace;
+      this.agents = result.detected;
+      this.publish();
+    } catch (e) {
+      // Keep the previous agents: a transient `ps` failure must not blank the view.
+      logger.error(`Detecting agents failed: ${errorText(e)}`);
+    }
+  }
+
+  private publish(): void {
+    const next = buildSidebarModel({ projects: this.loaded, agentTerminals: this.agents });
+    const serialized = JSON.stringify(next);
+    if (serialized === this.serialized) return;
+    this.model = next;
+    this.serialized = serialized;
+    for (const l of [...this.listeners]) {
+      try { l(); } catch (e) { this.deps.logger.error(`Sidebar listener failed: ${errorText(e)}`); }
     }
   }
 
@@ -102,6 +115,28 @@ export class SidebarService implements ChangeSource {
       };
     }
   }
+}
+
+function coalesced(run: () => Promise<void>): () => Promise<void> {
+  let running: Promise<void> | undefined;
+  let rerun = false;
+  return () => {
+    if (running) {
+      rerun = true;
+      return running;
+    }
+    running = (async () => {
+      try {
+        do {
+          rerun = false;
+          await run();
+        } while (rerun);
+      } finally {
+        running = undefined;
+      }
+    })();
+    return running;
+  };
 }
 
 async function mapLimit<T, R>(items: readonly T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {

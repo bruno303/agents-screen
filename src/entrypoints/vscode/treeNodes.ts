@@ -138,8 +138,9 @@ export function describeNode(node: TreeNode, ctx: { home: string }): NodeDescrip
         id,
         label: terminal.agentLabel,
         description: terminal.terminalName,
-        tooltip: terminal.cwd ? `${terminal.terminalName}\n${terminal.cwd}` : terminal.terminalName,
-        icon: { id: 'terminal' },
+        // The command line is deliberately absent: it can carry secrets.
+        tooltip: [terminal.terminalName, `pid ${terminal.pid}`, terminal.cwd].filter((l): l is string => l !== undefined).join('\n'),
+        icon: { id: 'hubot' },
         contextValue: 'agentTerminal',
         collapsible: 'none',
         command: { command: 'worktreeAgents.focusTerminal', arguments: [terminal.terminalId] },
@@ -148,7 +149,7 @@ export function describeNode(node: TreeNode, ctx: { home: string }): NodeDescrip
     case 'unassigned':
       return {
         id,
-        label: 'Other worktrees',
+        label: 'Other agent terminals',
         description: pluralAgents(node.agents.length),
         tooltip: 'Agent terminals whose directory is not inside a listed worktree',
         icon: { id: 'question' },

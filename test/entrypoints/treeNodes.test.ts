@@ -86,11 +86,31 @@ describe('describeNode', () => {
     const agentNode = nodes.find((n) => n.kind === 'agent' && n.terminal.terminalId === 't1') as TreeNode;
     expect(describeNode(agentNode, ctx)).toMatchObject({
       id: 'agent:t1:claude',
+      label: 'Claude Code',
+      description: 'term t1',
+      icon: { id: 'hubot' },
+      collapsible: 'none',
       contextValue: 'agentTerminal',
       command: { command: 'worktreeAgents.focusTerminal', arguments: ['t1'] },
     });
     const group = nodes.find((n) => n.kind === 'unassigned') as TreeNode;
-    expect(describeNode(group, ctx)).toMatchObject({ id: 'unassigned', contextValue: 'unassignedGroup' });
+    expect(describeNode(group, ctx)).toMatchObject({
+      id: 'unassigned',
+      label: 'Other agent terminals',
+      contextValue: 'unassignedGroup',
+    });
+  });
+
+  it('shows pid and cwd in the agent tooltip and never a command line', () => {
+    const m = model([{ ...agent('t1', '/home/me/app'), pid: 4242 }]);
+    const node = walk(buildTree(m), m).find((n) => n.kind === 'agent') as TreeNode;
+    expect(describeNode(node, ctx).tooltip).toBe('term t1\npid 4242\n/home/me/app');
+  });
+
+  it('omits the cwd line when the directory is unknown', () => {
+    const m = model([agent('t1', undefined)]);
+    const node = childrenOf(buildTree(m).find((n) => n.kind === 'unassigned') as TreeNode, m)[0];
+    expect(describeNode(node, ctx).tooltip).toBe('term t1\npid 1');
   });
 });
 

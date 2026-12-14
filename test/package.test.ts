@@ -165,6 +165,14 @@ describe('contributions agree with the code', () => {
     }
   });
 
+  it('hides focusTerminal from the palette and offers diagnostics in the view overflow', () => {
+    expect(manifest.contributes.menus.commandPalette).toContainEqual({ command: 'worktreeAgents.focusTerminal', when: 'false' });
+    const entry = manifest.contributes.menus['view/title'].find((item) => item.command === 'worktreeAgents.diagnostics');
+    expect(entry).toBeDefined();
+    expect((entry as { group?: string }).group).not.toMatch(/^navigation/);
+    expect(declared.has('worktreeAgents.diagnostics')).toBe(true);
+  });
+
   it('declares exactly the settings the code reads', () => {
     expect(Object.keys(manifest.contributes.configuration.properties).sort()).toEqual(
       [TERMINAL_LOCATION_SETTING, AGENTS_SETTING, POLL_INTERVAL_SETTING].sort(),

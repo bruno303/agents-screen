@@ -2,6 +2,7 @@ import * as vscode from 'vscode';
 import { NotAGitRepositoryError } from '../../application/errors';
 import type { Logger } from '../../application/ports';
 import type { AddProject } from '../../application/useCases/addProject';
+import type { FocusAgentTerminal } from '../../application/useCases/focusAgentTerminal';
 import type { OpenWorktreeTerminal } from '../../application/useCases/openWorktreeTerminal';
 import type { RemoveProject } from '../../application/useCases/removeProject';
 import type { TreeNode } from './treeNodes';
@@ -10,7 +11,12 @@ export interface CommandDeps {
   addProject: AddProject;
   removeProject: RemoveProject;
   openTerminal: OpenWorktreeTerminal;
+  focusAgentTerminal: FocusAgentTerminal;
   refresh: () => Promise<void>;
+  refreshAgents: () => Promise<void>;
+  // Builds the whole diagnostics report; the command only prints and reveals it.
+  diagnostics: () => Promise<string>;
+  output: { appendLine(line: string): void; show(preserveFocus?: boolean): void };
   logger: Logger;
 }
 
@@ -100,6 +106,17 @@ export function registerCommands(deps: CommandDeps): vscode.Disposable[] {
     })),
 
     vscode.commands.registerCommand('worktreeAgents.refresh', guarded(() => deps.refresh())),
+
+    vscode.commands.registerCommand('worktreeAgents.focusTerminal', guarded(async (terminalId?: string) => {
+      if (typeof terminalId === 'string' && deps.focusAgentTerminal.execute(terminalId)) return;
+      void vscode.window.showInformationMessage('That terminal is no longer open.');
+      await deps.refreshAgents();
+    })),
+
+    vscode.commands.registerCommand('worktreeAgents.diagnostics', guarded(async () => {
+      deps.output.appendLine(await deps.diagnostics());
+      deps.output.show(true);
+    })),
 
     vscode.commands.registerCommand('worktreeAgents.openTerminal', guarded((node?: TreeNode) => {
       if (node?.kind === 'project') {
