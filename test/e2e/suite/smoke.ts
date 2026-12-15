@@ -1,0 +1,139 @@
+import { strict as assert } from 'node:assert';
+import { realpathSync } from 'node:fs';
+import { join } from 'node:path';
+import * as vscode from 'vscode';
+import type { AgentTerminal, ProjectNode, WorktreeNode } from '../../../src/domain/sidebarModel';
+import type { TestApi } from '../../../src/entrypoints/extension';
+
+const EXTENSION_ID = 'bruno-oliveira-812.vscode-worktree-agents';
+
+export interface E2eTest { name: string; fn: () => Promise<void> }
+
+function env(name: string): string {
+  const value = process.env[name];
+  if (!value) throw new Error(`${name} is not set`);
+  return value;
+}
+
+const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function waitFor<T>(what: string, probe: () => Promise<T | undefined>, timeoutMs = 20_000): Promise<T> {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const value = await probe();
+    if (value !== undefined) return value;
+    if (Date.now() > deadline) throw new Error(`Timed out waiting for ${what}`);
+    await sleep(500);
+  }
+}
+
+let api: TestApi | undefined;
+let openedTerminal: vscode.Terminal | undefined;
+
+async function activate(): Promise<TestApi> {
+  if (api) return api;
+  const extension = vscode.extensions.getExtension<TestApi>(EXTENSION_ID);
+  assert.ok(extension, `${EXTENSION_ID} is not installed in the test host`);
+  const exports = await extension.activate();
+  assert.ok(exports, 'TestApi is only exported under ExtensionMode.Test');
+  api = exports;
+  return exports;
+}
+
+function fixtureProject(testApi: TestApi): ProjectNode {
+  const main = realpathSync(join(env('WA_E2E_FIXTURE'), 'main'));
+  const project = testApi.model().projects.find((p) => p.project.realPath === main);
+  assert.ok(project, `fixture project ${main} is not in the model`);
+  return project;
+}
+
+function featureWorktree(testApi: TestApi): WorktreeNode {
+  const node = fixtureProject(testApi).worktrees.find((w) => w.worktree.path.endsWith('wt-feature'));
+  assert.ok(node, 'wt-feature is not in the model');
+  return node;
+}
+
+function claudeAgent(testApi: TestApi, terminalId: string): AgentTerminal | undefined {
+  return featureWorktree(testApi).agents.find((a) => a.agentLabel === 'Claude Code' && a.terminalId === terminalId);
+}
+
+export const tests: E2eTest[] = [
+  {
+    name: 'every contributed command is registered',
+    fn: async () => {
+      await activate();
+      const extension = vscode.extensions.getExtension(EXTENSION_ID);
+      const commands = (extension?.packageJSON as { contributes: { commands: { command: string }[] } }).contributes.commands;
+      const registered = new Set(await vscode.commands.getCommands(true));
+      for (const { command } of commands) assert.ok(registered.has(command), `${command} is not registered`);
+    },
+  },
+  {
+    name: 'the workspace project lists the primary first and wt-feature second',
+    fn: async () => {
+      const testApi = await activate();
+      await testApi.refreshAll();
+      const project = fixtureProject(testApi);
+      assert.equal(project.project.source, 'workspace');
+      assert.equal(project.worktrees.length, 2);
+      assert.equal(project.worktrees[0].worktree.isPrimary, true);
+      assert.ok(project.worktrees[1].worktree.path.endsWith('wt-feature'));
+    },
+  },
+  {
+    name: 'Open Terminal Here opens a terminal in the worktree',
+    fn: async () => {
+      const testApi = await activate();
+      const worktree = featureWorktree(testApi).worktree;
+      const node = testApi.worktreeNode(worktree.path);
+      assert.ok(node, 'no tree node for wt-feature');
+      const before = new Set(vscode.window.terminals);
+      await vscode.commands.executeCommand('worktreeAgents.openTerminal', node);
+      const terminal = await waitFor('the new terminal', async () => vscode.window.terminals.find((t) => !before.has(t)));
+      const cwd = (terminal.creationOptions as vscode.TerminalOptions).cwd;
+      const cwdPath = typeof cwd === 'string' ? cwd : cwd?.fsPath;
+      assert.equal(cwdPath && realpathSync(cwdPath), worktree.realPath);
+      openedTerminal = terminal;
+    },
+  },
+  {
+    name: 'an agent started in the terminal is detected, focusable and removed on exit',
+    fn: async () => {
+      const testApi = await activate();
+      const terminal = openedTerminal;
+      assert.ok(terminal, 'the previous test did not open a terminal');
+      // Absolute paths, no shell variables, and no dependence on shell integration.
+      terminal.sendText(`"${join(env('WA_E2E_FAKEBIN'), 'claude')}" "${env('WA_E2E_HOLD')}"`);
+
+      const agent = await waitFor('a Claude Code agent under wt-feature', async () => {
+        await testApi.refreshAgents();
+        return featureWorktree(testApi).agents.find((a) => a.agentLabel === 'Claude Code');
+      });
+
+      await vscode.commands.executeCommand('worktreeAgents.focusTerminal', agent.terminalId);
+      await waitFor('the terminal to be active', async () => (vscode.window.activeTerminal === terminal ? true : undefined), 5_000);
+      assert.ok(claudeAgent(testApi, agent.terminalId));
+
+      terminal.sendText('\u0003', false);
+      await waitFor('the agent to disappear', async () => {
+        await testApi.refreshAgents();
+        return claudeAgent(testApi, agent.terminalId) ? undefined : true;
+      });
+    },
+  },
+  {
+    name: 'create and remove a worktree through the Git extension',
+    fn: async () => {
+      const testApi = await activate();
+      const main = fixtureProject(testApi).project.path;
+      const created = await testApi.createWorktree(main, 'e2e/new', 'main');
+      await testApi.refreshAll();
+      const createdReal = realpathSync(created);
+      assert.ok(fixtureProject(testApi).worktrees.some((w) => w.worktree.realPath === createdReal), 'created worktree is not listed');
+
+      await testApi.removeWorktree(main, created);
+      await testApi.refreshAll();
+      assert.ok(!fixtureProject(testApi).worktrees.some((w) => w.worktree.realPath === createdReal), 'removed worktree is still listed');
+    },
+  },
+];

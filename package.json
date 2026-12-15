@@ -1,0 +1,355 @@
+{
+  "name": "vscode-worktree-agents",
+  "displayName": "Worktree Agents",
+  "description": "An Orca-like sidebar: projects, their git worktrees, and the terminals running coding agents (Claude Code, OpenCode).",
+  "version": "0.1.0",
+  "publisher": "bruno-oliveira-812",
+  "license": "MIT",
+  "private": true,
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/bruno303/vscode-worktree-agents"
+  },
+  "engines": {
+    "vscode": "^1.141.0"
+  },
+  "categories": [
+    "SCM Providers",
+    "Other"
+  ],
+  "keywords": [
+    "worktree",
+    "git worktree",
+    "agents",
+    "claude code",
+    "opencode",
+    "terminal"
+  ],
+  "extensionKind": [
+    "workspace"
+  ],
+  "main": "./dist/extension.js",
+  "capabilities": {
+    "virtualWorkspaces": false,
+    "untrustedWorkspaces": {
+      "supported": false
+    }
+  },
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "worktreeAgents",
+          "title": "Worktree Agents",
+          "icon": "media/worktree-agents.svg"
+        }
+      ]
+    },
+    "views": {
+      "worktreeAgents": [
+        {
+          "id": "worktreeAgents.projects",
+          "name": "Projects"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "worktreeAgents.projects",
+        "contents": "No projects yet.\n[Add Project…](command:worktreeAgents.addProject)",
+        "when": "!worktreeAgents.hasProjects && !worktreeAgents.unsupportedPlatform"
+      },
+      {
+        "view": "worktreeAgents.projects",
+        "contents": "Worktree Agents supports Linux and macOS only.",
+        "when": "worktreeAgents.unsupportedPlatform"
+      }
+    ],
+    "commands": [
+      {
+        "command": "worktreeAgents.addProject",
+        "title": "Add Project…",
+        "category": "Worktree Agents",
+        "icon": "$(add)"
+      },
+      {
+        "command": "worktreeAgents.removeProject",
+        "title": "Remove Project",
+        "category": "Worktree Agents",
+        "icon": "$(trash)"
+      },
+      {
+        "command": "worktreeAgents.refresh",
+        "title": "Refresh",
+        "category": "Worktree Agents",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "worktreeAgents.openTerminal",
+        "title": "Open Terminal Here",
+        "category": "Worktree Agents",
+        "icon": "$(terminal)"
+      },
+      {
+        "command": "worktreeAgents.openInNewWindow",
+        "title": "Open in New Window",
+        "category": "Worktree Agents",
+        "icon": "$(multiple-windows)"
+      },
+      {
+        "command": "worktreeAgents.copyPath",
+        "title": "Copy Path",
+        "category": "Worktree Agents",
+        "icon": "$(copy)"
+      },
+      {
+        "command": "worktreeAgents.revealInOS",
+        "title": "Reveal in File Manager",
+        "category": "Worktree Agents",
+        "icon": "$(folder-opened)"
+      },
+      {
+        "command": "worktreeAgents.focusTerminal",
+        "title": "Focus Agent Terminal",
+        "category": "Worktree Agents",
+        "icon": "$(terminal)"
+      },
+      {
+        "command": "worktreeAgents.diagnostics",
+        "title": "Show Diagnostics",
+        "category": "Worktree Agents",
+        "icon": "$(info)"
+      },
+      {
+        "command": "worktreeAgents.createWorktree",
+        "title": "Create Worktree…",
+        "category": "Worktree Agents",
+        "icon": "$(add)"
+      },
+      {
+        "command": "worktreeAgents.removeWorktree",
+        "title": "Remove Worktree",
+        "category": "Worktree Agents",
+        "icon": "$(trash)"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "worktreeAgents.addProject",
+          "when": "view == worktreeAgents.projects",
+          "group": "navigation@1"
+        },
+        {
+          "command": "worktreeAgents.refresh",
+          "when": "view == worktreeAgents.projects",
+          "group": "navigation@2"
+        },
+        {
+          "command": "worktreeAgents.diagnostics",
+          "when": "view == worktreeAgents.projects",
+          "group": "9_diagnostics@1"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "worktreeAgents.openTerminal",
+          "when": "view == worktreeAgents.projects && (viewItem =~ /^project\\./ || viewItem =~ /^worktree\\.(primary|linked)$/)",
+          "group": "inline@1"
+        },
+        {
+          "command": "worktreeAgents.removeProject",
+          "when": "view == worktreeAgents.projects && viewItem =~ /^project(Error)?\\.registry$/",
+          "group": "9_manage@1"
+        },
+        {
+          "command": "worktreeAgents.openInNewWindow",
+          "when": "view == worktreeAgents.projects && viewItem =~ /^(project|worktree)\\./",
+          "group": "1_open@1"
+        },
+        {
+          "command": "worktreeAgents.copyPath",
+          "when": "view == worktreeAgents.projects && viewItem =~ /^(project|worktree)\\./",
+          "group": "2_copy@1"
+        },
+        {
+          "command": "worktreeAgents.revealInOS",
+          "when": "view == worktreeAgents.projects && viewItem =~ /^(project|worktree)\\./",
+          "group": "2_copy@2"
+        },
+        {
+          "command": "worktreeAgents.createWorktree",
+          "when": "view == worktreeAgents.projects && viewItem =~ /^project\\./",
+          "group": "inline@2"
+        },
+        {
+          "command": "worktreeAgents.createWorktree",
+          "when": "view == worktreeAgents.projects && viewItem =~ /^worktree\\.(primary|linked)$/",
+          "group": "1_open@2"
+        },
+        {
+          "command": "worktreeAgents.removeWorktree",
+          "when": "view == worktreeAgents.projects && viewItem == worktree.linked",
+          "group": "9_manage@1"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "worktreeAgents.removeProject",
+          "when": "false"
+        },
+        {
+          "command": "worktreeAgents.openTerminal",
+          "when": "false"
+        },
+        {
+          "command": "worktreeAgents.openInNewWindow",
+          "when": "false"
+        },
+        {
+          "command": "worktreeAgents.copyPath",
+          "when": "false"
+        },
+        {
+          "command": "worktreeAgents.revealInOS",
+          "when": "false"
+        },
+        {
+          "command": "worktreeAgents.focusTerminal",
+          "when": "false"
+        },
+        {
+          "command": "worktreeAgents.createWorktree",
+          "when": "false"
+        },
+        {
+          "command": "worktreeAgents.removeWorktree",
+          "when": "false"
+        }
+      ]
+    },
+    "configuration": {
+      "title": "Worktree Agents",
+      "properties": {
+        "worktreeAgents.terminalLocation": {
+          "type": "string",
+          "enum": [
+            "panel",
+            "editor"
+          ],
+          "default": "panel",
+          "scope": "application",
+          "description": "Where terminals opened from the Worktree Agents view are created."
+        },
+        "worktreeAgents.agents": {
+          "type": "array",
+          "default": [
+            {
+              "id": "claude",
+              "label": "Claude Code",
+              "processNames": [
+                "claude"
+              ],
+              "ignoreSubcommands": [],
+              "argsPatterns": []
+            },
+            {
+              "id": "opencode",
+              "label": "OpenCode",
+              "processNames": [
+                "opencode"
+              ],
+              "ignoreSubcommands": [
+                "serve",
+                "web"
+              ],
+              "argsPatterns": []
+            }
+          ],
+          "scope": "application",
+          "description": "Agents recognised under terminal shells. A process matches when the basename of its command or first argument equals a processNames entry (and its first subcommand is not in ignoreSubcommands), or when its arguments match an argsPatterns regular expression.",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "label",
+              "processNames"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Stable identifier."
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Name shown in the view."
+              },
+              "processNames": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "minItems": 1,
+                "description": "Executable basenames to match."
+              },
+              "ignoreSubcommands": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "First subcommands that mark a headless run, e.g. serve."
+              },
+              "argsPatterns": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Regular expressions tested against the full command line, for wrapper launchers."
+              }
+            }
+          }
+        },
+        "worktreeAgents.pollIntervalMs": {
+          "type": "number",
+          "default": 3000,
+          "minimum": 1000,
+          "scope": "application",
+          "description": "How often, in milliseconds, terminals are inspected for running agents."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "vscode:prepublish": "node esbuild.mjs --production",
+    "build": "node esbuild.mjs",
+    "build:e2e": "node esbuild.mjs --e2e",
+    "test:e2e": "npm run build && npm run build:e2e && node dist-e2e/runTests.js",
+    "watch": "node esbuild.mjs --watch",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "test": "node esbuild.mjs && vitest run",
+    "test:watch": "vitest",
+    "ci": "npm run lint && npm run typecheck && npm test",
+    "package": "vsce package --no-dependencies"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^24",
+    "@types/vscode": "1.140.0",
+    "@vscode/test-electron": "^3.1.0",
+    "@vscode/vsce": "^4.0.0",
+    "esbuild": "^0.28.2",
+    "eslint": "^10.12.0",
+    "globals": "^17.13.0",
+    "typescript": "^5",
+    "typescript-eslint": "^8.71.1",
+    "vitest": "^5.0.3"
+  }
+}

@@ -1,0 +1,146 @@
+import { homedir } from 'node:os';
+import * as vscode from 'vscode';
+import { SidebarService } from '../application/sidebarService';
+import { AddProject } from '../application/useCases/addProject';
+import { OpenWorktreeTerminal } from '../application/useCases/openWorktreeTerminal';
+import { DetectAgentTerminals } from '../application/useCases/detectAgentTerminals';
+import { FocusAgentTerminal } from '../application/useCases/focusAgentTerminal';
+import { CreateWorktree } from '../application/useCases/createWorktree';
+import { RemoveProject } from '../application/useCases/removeProject';
+import { RemoveWorktree } from '../application/useCases/removeWorktree';
+import type { SidebarModel } from '../domain/sidebarModel';
+import { worktreeLabel } from '../domain/worktree';
+import { NodePathResolver } from '../infrastructure/fs/nodePathResolver';
+import { runFile } from '../infrastructure/exec/runFile';
+import { GitCliGateway } from '../infrastructure/git/gitCli';
+import { GitExtensionWorktreeWriter } from '../infrastructure/git/gitExtensionWriter';
+import { tryGetGitApi, vscodeGitPath } from '../infrastructure/vscode/gitExtension';
+import { GlobalStateProjectStore } from '../infrastructure/vscode/globalStateProjectStore';
+import { OutputLogger } from '../infrastructure/vscode/outputLogger';
+import { VscodeSettings } from '../infrastructure/vscode/vscodeSettings';
+import { VscodeTerminals } from '../infrastructure/vscode/vscodeTerminals';
+import { WorkspaceFolders } from '../infrastructure/vscode/workspaceFolders';
+import { createProcessAdapters } from '../infrastructure/process/createProcessAdapters';
+import { AgentPoller } from './vscode/agentPoller';
+import { registerCommands } from './vscode/commands';
+import { formatDetectionTrace } from './vscode/diagnostics';
+import { ProjectsTreeProvider } from './vscode/projectsTreeProvider';
+import { RefreshScheduler } from './vscode/refreshScheduler';
+import type { TreeNode } from './vscode/treeNodes';
+
+const VIEW_ID = 'worktreeAgents.projects';
+
+// Exposed only in Test mode so E2E tests can drive the extension without
+// widening its public surface for real users.
+export interface TestApi {
+  refreshAll(): Promise<void>;
+  refreshAgents(): Promise<void>;
+  model(): SidebarModel;
+  worktreeNode(path: string): TreeNode | undefined;
+  createWorktree(repoPath: string, branch: string, base: string): Promise<string>;
+  removeWorktree(repoPath: string, worktreePath: string): Promise<void>;
+}
+
+class EmptyProjectsProvider implements vscode.TreeDataProvider<never> {
+  getTreeItem(element: never): vscode.TreeItem {
+    return element;
+  }
+
+  getChildren(): never[] {
+    return [];
+  }
+}
+
+export function activate(context: vscode.ExtensionContext): TestApi | undefined {
+  const output = vscode.window.createOutputChannel('Worktree Agents');
+  context.subscriptions.push(output);
+
+  if (process.platform !== 'linux' && process.platform !== 'darwin') {
+    context.subscriptions.push(vscode.window.createTreeView(VIEW_ID, { treeDataProvider: new EmptyProjectsProvider() }));
+    void vscode.commands.executeCommand('setContext', 'worktreeAgents.unsupportedPlatform', true);
+    output.appendLine(`Worktree Agents does not support ${process.platform}.`);
+    return undefined;
+  }
+
+  const logger = new OutputLogger(output);
+  const store = new GlobalStateProjectStore(context.globalState);
+  const paths = new NodePathResolver();
+  const git = new GitCliGateway(vscodeGitPath);
+  const settings = new VscodeSettings(logger);
+
+  const terminals = new VscodeTerminals();
+  const adapters = createProcessAdapters(process.platform);
+  const detect = new DetectAgentTerminals({ terminals, processes: adapters.snapshot, cwds: adapters.cwds, paths, settings, logger });
+
+  const service = new SidebarService({ store, workspace: new WorkspaceFolders(), git, paths, logger, detect });
+  const provider = new ProjectsTreeProvider(service, homedir());
+  const view = vscode.window.createTreeView(VIEW_ID, { treeDataProvider: provider, showCollapseAll: true });
+  provider.bindBadge(view);
+  const scheduler = new RefreshScheduler(service, view);
+  const poller = new AgentPoller(service, terminals, settings);
+
+  const refreshAll = async (): Promise<void> => {
+    await scheduler.runNow();
+    await service.refreshAgents();
+  };
+
+  const diagnostics = async (): Promise<string> => {
+    await service.refreshAgents();
+    const gitVersion = await runFile(vscodeGitPath(), ['--version'], { timeoutMs: 10_000 })
+      .then((r) => r.stdout.trim() || `exit ${r.code}`, (e: unknown) => `unavailable (${e instanceof Error ? e.message : String(e)})`);
+    return [
+      `Platform: ${process.platform}`,
+      `Process adapters: ${adapters.supported ? (process.platform === 'linux' ? 'ps + /proc' : 'ps + lsof') : 'none (unsupported)'}`,
+      `Git: ${gitVersion}`,
+      `Agent definitions: ${JSON.stringify(settings.agents())}`,
+      formatDetectionTrace(service.lastTrace()),
+    ].join('\n');
+  };
+
+  const writer = new GitExtensionWorktreeWriter(tryGetGitApi, vscode.Uri.file);
+  const createWorktree = new CreateWorktree({ git, writer });
+  const removeWorktree = new RemoveWorktree({ writer });
+
+  const commands = registerCommands({
+    addProject: new AddProject({ git, store, paths }),
+    removeProject: new RemoveProject({ store }),
+    openTerminal: new OpenWorktreeTerminal({ terminals, settings }),
+    focusAgentTerminal: new FocusAgentTerminal({ terminals }),
+    createWorktree,
+    removeWorktree,
+    git,
+    refreshWorktrees: () => service.refreshWorktrees(),
+    revealWorktree: async (path) => {
+      const node = provider.findWorktree(path);
+      if (node) await view.reveal(node, { select: true, focus: true, expand: true });
+      return node;
+    },
+    refresh: refreshAll,
+    refreshAgents: () => service.refreshAgents(),
+    diagnostics,
+    output,
+    logger,
+  });
+
+  context.subscriptions.push(provider, view, scheduler, poller, ...commands);
+  logger.info(`Activated on ${process.platform}.`);
+
+  if (context.extensionMode !== vscode.ExtensionMode.Test) return undefined;
+
+  return {
+    refreshAll,
+    refreshAgents: () => service.refreshAgents(),
+    model: () => service.current(),
+    worktreeNode: (path) => provider.findWorktree(path),
+    createWorktree: (repoPath, branch, base) => createWorktree.execute({ repoPath, branch, base }),
+    removeWorktree: async (repoPath, worktreePath) => {
+      await service.refreshWorktrees();
+      const node = provider.findWorktree(worktreePath);
+      if (node?.kind !== 'worktree') throw new Error(`No worktree at ${worktreePath}`);
+      await removeWorktree.execute({ repoPath, worktree: node.worktree.worktree, label: worktreeLabel(node.worktree.worktree) });
+      await service.refreshWorktrees();
+    },
+  };
+}
+
+export function deactivate(): void {}
