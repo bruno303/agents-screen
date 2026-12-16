@@ -17,6 +17,8 @@ const EXPECTED_FILES = [
   'LICENSE',
   'README.md',
   'dist/extension.js',
+  'media/agents/claude.svg',
+  'media/agents/opencode.svg',
   'media/worktree-agents.svg',
   'package.json',
 ].sort();

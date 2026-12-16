@@ -3,6 +3,7 @@ import * as vscode from 'vscode';
 import { SidebarService } from '../application/sidebarService';
 import { AddProject } from '../application/useCases/addProject';
 import { OpenWorktreeTerminal } from '../application/useCases/openWorktreeTerminal';
+import { InspectWorktree } from '../application/useCases/inspectWorktree';
 import { DetectAgentTerminals } from '../application/useCases/detectAgentTerminals';
 import { FocusAgentTerminal } from '../application/useCases/focusAgentTerminal';
 import { CreateWorktree } from '../application/useCases/createWorktree';
@@ -24,6 +25,8 @@ import { createProcessAdapters } from '../infrastructure/process/createProcessAd
 import { AgentPoller } from './vscode/agentPoller';
 import { registerCommands } from './vscode/commands';
 import { formatDetectionTrace } from './vscode/diagnostics';
+import { AgentActivityDecorations } from './vscode/agentDecorations';
+import { HEAD_SCHEME, HeadContentProvider, InspectorPanel } from './vscode/inspectorPanel';
 import { ProjectsTreeProvider } from './vscode/projectsTreeProvider';
 import { RefreshScheduler } from './vscode/refreshScheduler';
 import type { TreeNode } from './vscode/treeNodes';
@@ -70,10 +73,12 @@ export function activate(context: vscode.ExtensionContext): TestApi | undefined 
 
   const terminals = new VscodeTerminals();
   const adapters = createProcessAdapters(process.platform);
-  const detect = new DetectAgentTerminals({ terminals, processes: adapters.snapshot, cwds: adapters.cwds, paths, settings, logger });
+  const detect = new DetectAgentTerminals({ terminals, processes: adapters.snapshot, cwds: adapters.cwds, cpu: adapters.cpu, paths, settings, logger });
 
   const service = new SidebarService({ store, workspace: new WorkspaceFolders(), git, paths, logger, detect });
-  const provider = new ProjectsTreeProvider(service, homedir());
+  const provider = new ProjectsTreeProvider(service, homedir(), vscode.Uri.joinPath(context.extensionUri, 'media'));
+  const decorations = new AgentActivityDecorations();
+  const decorationsSubscription = service.onDidChange(() => { decorations.refresh(); });
   const view = vscode.window.createTreeView(VIEW_ID, { treeDataProvider: provider, showCollapseAll: true });
   provider.bindBadge(view);
   const scheduler = new RefreshScheduler(service, view);
@@ -97,6 +102,13 @@ export function activate(context: vscode.ExtensionContext): TestApi | undefined 
     ].join('\n');
   };
 
+  const inspector = new InspectorPanel(new InspectWorktree({ contents: git }), logger);
+  const followSelection = view.onDidChangeSelection((e) => {
+    const node = e.selection[0];
+    if (node?.kind === 'worktree') inspector.follow(node.worktree.worktree.path, worktreeLabel(node.worktree.worktree));
+  });
+  const headContent = vscode.workspace.registerTextDocumentContentProvider(HEAD_SCHEME, new HeadContentProvider(git));
+
   const writer = new GitExtensionWorktreeWriter(tryGetGitApi, vscode.Uri.file);
   const createWorktree = new CreateWorktree({ git, writer });
   const removeWorktree = new RemoveWorktree({ writer });
@@ -115,6 +127,7 @@ export function activate(context: vscode.ExtensionContext): TestApi | undefined 
       if (node) await view.reveal(node, { select: true, focus: true, expand: true });
       return node;
     },
+    openInspector: (path, label) => { inspector.show(path, label); },
     refresh: refreshAll,
     refreshAgents: () => service.refreshAgents(),
     diagnostics,
@@ -122,7 +135,7 @@ export function activate(context: vscode.ExtensionContext): TestApi | undefined 
     logger,
   });
 
-  context.subscriptions.push(provider, view, scheduler, poller, ...commands);
+  context.subscriptions.push(provider, inspector, followSelection, headContent, decorations, decorationsSubscription, view, scheduler, poller, ...commands);
   logger.info(`Activated on ${process.platform}.`);
 
   if (context.extensionMode !== vscode.ExtensionMode.Test) return undefined;

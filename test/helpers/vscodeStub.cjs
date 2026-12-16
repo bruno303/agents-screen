@@ -70,9 +70,16 @@ class TreeItem {
   }
 }
 
-class ThemeIcon {
+class ThemeColor {
   constructor(id) {
     this.id = id;
+  }
+}
+
+class ThemeIcon {
+  constructor(id, color) {
+    this.id = id;
+    this.color = color;
   }
 }
 
@@ -80,11 +87,17 @@ module.exports = {
   EventEmitter,
   TreeItem,
   ThemeIcon,
+  ThemeColor,
   TreeItemCollapsibleState: { None: 0, Collapsed: 1, Expanded: 2 },
   ExtensionMode: { Production: 1, Development: 2, Test: 3 },
+  ViewColumn: { Active: -1, Beside: -2, One: 1 },
   TerminalLocation: { Panel: 1, Editor: 2 },
   ProgressLocation: { SourceControl: 1, Window: 10, Notification: 15 },
-  Uri: { file: (fsPath) => ({ scheme: 'file', fsPath }) },
+  Uri: {
+    file: (fsPath) => ({ scheme: 'file', fsPath }),
+    from: (parts) => ({ ...parts }),
+    joinPath: (base, ...segments) => ({ ...base, fsPath: [base.fsPath, ...segments].join('/') }),
+  },
   window: {
     state: { focused: true },
     createOutputChannel(name) {
@@ -107,11 +120,13 @@ module.exports = {
     onDidStartTerminalShellExecution: trackedEvent('onDidStartTerminalShellExecution'),
     onDidEndTerminalShellExecution: trackedEvent('onDidEndTerminalShellExecution'),
     createTreeView(id, options) {
-      const view = { id, options, visible: true, badge: undefined, onDidChangeVisibility: noEvent, dispose() {} };
+      const view = { id, options, visible: true, badge: undefined, onDidChangeVisibility: noEvent, onDidChangeSelection: noEvent, dispose() {} };
       state.treeViews.push(view);
       return view;
     },
     onDidChangeWindowState: trackedEvent('onDidChangeWindowState'),
+    registerFileDecorationProvider: () => disposable,
+    createWebviewPanel: () => ({ webview: {}, dispose() {} }),
     showOpenDialog: async () => undefined,
     // Tests script the answers in state.inputs; undefined means the user cancelled.
     showInputBox: async () => state.inputs.branch,
@@ -135,6 +150,7 @@ module.exports = {
     get workspaceFolders() {
       return state.workspaceFolders;
     },
+    registerTextDocumentContentProvider: () => disposable,
     onDidChangeWorkspaceFolders: noEvent,
     onDidChangeConfiguration: noEvent,
     getConfiguration() {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DetectAgentTerminals } from '../../src/application/useCases/detectAgentTerminals';
 import type { ProcessInfo } from '../../src/domain/processes';
-import { FakeCwdResolver, FakePaths, FakeProcessSnapshot, FakeSettings, FakeTerminalGateway, MemoryLogger } from '../helpers/fakes';
+import { FakeCpuTimeReader, FakeCwdResolver, FakePaths, FakeProcessSnapshot, FakeSettings, FakeTerminalGateway, MemoryLogger } from '../helpers/fakes';
 
 const p = (pid: number, ppid: number, comm: string, args = comm): ProcessInfo => ({ pid, ppid, comm, args });
 
@@ -9,13 +9,14 @@ function setup(opts: {
   terminals: ConstructorParameters<typeof FakeTerminalGateway>[0];
   processes?: ProcessInfo[];
   cwds?: [number, string][];
+  cpu?: FakeCpuTimeReader;
   paths?: Record<string, string>;
 }) {
   const terminals = new FakeTerminalGateway(opts.terminals);
   const processes = new FakeProcessSnapshot(opts.processes ?? []);
   const cwds = new FakeCwdResolver(new Map(opts.cwds ?? []));
   const uc = new DetectAgentTerminals({
-    terminals, processes, cwds, paths: new FakePaths(opts.paths), settings: new FakeSettings(), logger: new MemoryLogger(),
+    terminals, processes, cwds, cpu: opts.cpu ?? new FakeCpuTimeReader(), paths: new FakePaths(opts.paths), settings: new FakeSettings(), logger: new MemoryLogger(),
   });
   return { uc, processes, cwds };
 }
@@ -102,5 +103,30 @@ describe('DetectAgentTerminals', () => {
     expect(text).not.toContain('abc ');
     expect(text).not.toContain('ABCDEFGHIJKL123');
     expect(trace.terminals[0].matches[0].args).toContain('--token ***');
+  });
+  it('reports activity from CPU time of the agent and its children across polls', async () => {
+    const cpu = new FakeCpuTimeReader(new Map([[11, 1], [12, 1]]));
+    const { uc } = setup({
+      terminals: [{ id: 't', name: 't', shellPid: 10 }],
+      processes: [p(10, 1, 'bash'), p(11, 10, 'claude'), p(12, 11, 'node')],
+      cwds: [[11, '/w']],
+      cpu,
+    });
+    expect((await uc.execute()).detected[0]?.activity).toBeUndefined();
+    await new Promise((r) => setTimeout(r, 1100));
+    cpu.seconds = new Map([[11, 1], [12, 2]]);
+    expect((await uc.execute()).detected[0]?.activity).toBe('working');
+  });
+
+  it('still detects agents when the CPU lookup fails', async () => {
+    const cpu = new FakeCpuTimeReader();
+    cpu.cpuSecondsOf = async () => { throw new Error('boom'); };
+    const { uc } = setup({
+      terminals: [{ id: 't', name: 't', shellPid: 10 }],
+      processes: [p(10, 1, 'bash'), p(11, 10, 'claude')],
+      cwds: [[11, '/w']],
+      cpu,
+    });
+    expect((await uc.execute()).detected).toHaveLength(1);
   });
 });

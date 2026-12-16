@@ -54,10 +54,11 @@ interface Manifest {
 
 const EXTENSION_MODE_TEST = 3;
 
-function makeContext(extensionMode = 1): { subscriptions: { dispose(): void }[]; extensionMode: number; globalState: unknown } {
+function makeContext(extensionMode = 1): { subscriptions: { dispose(): void }[]; extensionMode: number; extensionUri: unknown; globalState: unknown } {
   const data = new Map<string, unknown>();
   return {
     subscriptions: [],
+    extensionUri: { scheme: 'file', fsPath: '/ext' },
     extensionMode,
     globalState: {
       get: (key: string) => data.get(key),

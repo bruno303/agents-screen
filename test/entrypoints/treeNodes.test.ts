@@ -58,7 +58,7 @@ describe('describeNode', () => {
     const d = describeNode(buildTree(model())[1], ctx);
     expect(d).toMatchObject({
       description: 'Not a git repository',
-      icon: { id: 'warning' },
+      icon: { id: 'warning', color: 'list.warningForeground' },
       contextValue: 'projectError.workspace',
     });
   });
@@ -67,7 +67,7 @@ describe('describeNode', () => {
     const m = model();
     const [primary, locked, missing] = childrenOf(buildTree(m)[0], m).map((n) => describeNode(n, ctx));
     expect(primary).toMatchObject({ icon: { id: 'root-folder' }, description: 'primary', contextValue: 'worktree.primary', collapsible: 'none' });
-    expect(locked).toMatchObject({ icon: { id: 'source-control' }, description: 'locked', contextValue: 'worktree.linked' });
+    expect(locked).toMatchObject({ icon: { id: 'git-branch' }, description: 'locked', contextValue: 'worktree.linked' });
     expect(missing).toMatchObject({ description: 'missing', contextValue: 'worktree.missing' });
     expect(primary.id).toBe('worktree:/home/me/app:/home/me/app');
   });

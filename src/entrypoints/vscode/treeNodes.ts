@@ -1,3 +1,4 @@
+import type { AgentActivity } from '../../domain/agentActivity';
 import { projectName } from '../../domain/project';
 import { shortenHome } from '../../domain/paths';
 import type { AgentTerminal, ProjectNode, SidebarModel, WorktreeNode } from '../../domain/sidebarModel';
@@ -19,7 +20,8 @@ export interface NodeDescriptor {
   label: string;
   description?: string;
   tooltip: string;
-  icon: { id: string };
+  icon: { id: string; color?: string; logo?: string };
+  activity?: AgentActivity;
   contextValue: string;
   collapsible: 'none' | 'collapsed' | 'expanded';
   command?: { command: string; arguments: unknown[] };
@@ -98,6 +100,11 @@ function pluralAgents(count: number): string {
   return count === 1 ? '1 agent' : `${count} agents`;
 }
 
+// Built-in chart colors are theme-aware, so they stay readable in light and dark themes.
+const AGENT_COLORS: Record<string, string> = { claude: 'charts.orange', opencode: 'charts.blue' };
+// Agents with a logo in media/agents; others fall back to the colored codicon.
+const AGENT_LOGOS = new Set(['claude', 'opencode']);
+
 export function describeNode(node: TreeNode, ctx: { home: string }): NodeDescriptor {
   const id = nodeId(node);
   switch (node.kind) {
@@ -109,7 +116,7 @@ export function describeNode(node: TreeNode, ctx: { home: string }): NodeDescrip
         label: projectName(project),
         description: error ?? shortPath,
         tooltip: error ? `${project.path}\n${error}` : project.path,
-        icon: { id: error ? 'warning' : 'repo' },
+        icon: error ? { id: 'warning', color: 'list.warningForeground' } : { id: 'repo', color: 'charts.blue' },
         contextValue: `${error ? 'projectError' : 'project'}.${project.source}`,
         collapsible: error ? 'none' : 'expanded',
       };
@@ -127,7 +134,7 @@ export function describeNode(node: TreeNode, ctx: { home: string }): NodeDescrip
         label: worktreeLabel(worktree),
         description: parts.length > 0 ? parts.join(' · ') : undefined,
         tooltip: worktree.path,
-        icon: { id: worktree.isPrimary ? 'root-folder' : 'source-control' },
+        icon: worktree.isPrimary ? { id: 'root-folder', color: 'charts.yellow' } : { id: 'git-branch', color: 'charts.green' },
         contextValue,
         collapsible: agents.length > 0 ? 'expanded' : 'none',
       };
@@ -137,10 +144,15 @@ export function describeNode(node: TreeNode, ctx: { home: string }): NodeDescrip
       return {
         id,
         label: terminal.agentLabel,
-        description: terminal.terminalName,
+        description: terminal.activity ? `${terminal.terminalName} · ${terminal.activity}` : terminal.terminalName,
         // The command line is deliberately absent: it can carry secrets.
-        tooltip: [terminal.terminalName, `pid ${terminal.pid}`, terminal.cwd].filter((l): l is string => l !== undefined).join('\n'),
-        icon: { id: 'hubot' },
+        tooltip: [terminal.terminalName, terminal.activity, `pid ${terminal.pid}`, terminal.cwd].filter((l): l is string => l !== undefined).join('\n'),
+        icon: {
+          id: 'hubot',
+          color: AGENT_COLORS[terminal.agentId] ?? 'charts.purple',
+          ...(AGENT_LOGOS.has(terminal.agentId) ? { logo: terminal.agentId } : {}),
+        },
+        ...(terminal.activity ? { activity: terminal.activity } : {}),
         contextValue: 'agentTerminal',
         collapsible: 'none',
         command: { command: 'worktreeAgents.focusTerminal', arguments: [terminal.terminalId] },
@@ -152,7 +164,7 @@ export function describeNode(node: TreeNode, ctx: { home: string }): NodeDescrip
         label: 'Other agent terminals',
         description: pluralAgents(node.agents.length),
         tooltip: 'Agent terminals whose directory is not inside a listed worktree',
-        icon: { id: 'question' },
+        icon: { id: 'question', color: 'charts.red' },
         contextValue: 'unassignedGroup',
         collapsible: 'expanded',
       };

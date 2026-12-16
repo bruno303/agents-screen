@@ -1,7 +1,8 @@
 import { detectAgentsUnderShell } from '../../domain/agentDetection';
-import { buildProcessIndex, descendantsOf, redactArgs } from '../../domain/processes';
+import { buildProcessIndex, descendantsOf, redactArgs, type ProcessIndex } from '../../domain/processes';
 import type { AgentTerminal } from '../../domain/sidebarModel';
-import type { CwdResolver, Logger, PathResolver, ProcessSnapshotProvider, Settings, TerminalGateway } from '../ports';
+import { ActivityTracker, type AgentActivity } from '../../domain/agentActivity';
+import type { CpuTimeReader, CwdResolver, Logger, PathResolver, ProcessSnapshotProvider, Settings, TerminalGateway } from '../ports';
 
 export interface TerminalTrace {
   id: string;
@@ -21,11 +22,14 @@ export interface DetectionTrace {
 }
 
 export class DetectAgentTerminals {
+  private readonly activity = new ActivityTracker();
+
   constructor(
     private readonly deps: {
       terminals: TerminalGateway;
       processes: ProcessSnapshotProvider;
       cwds: CwdResolver;
+      cpu: CpuTimeReader;
       paths: PathResolver;
       settings: Settings;
       logger: Logger;
@@ -61,6 +65,8 @@ export class DetectAgentTerminals {
       }
     }
 
+    const activities = await this.observeActivity(index, perTerminal.flatMap((t) => t.matches.map((m) => m.pid)));
+
     const detected: AgentTerminal[] = [];
     const traces: TerminalTrace[] = [];
     for (const { terminal, matches } of perTerminal) {
@@ -75,12 +81,14 @@ export class DetectAgentTerminals {
 
       for (const match of matches) {
         const found = await this.pickCwd(resolved.get(match.pid), terminal, paths);
+        const activity = activities.get(match.pid);
         detected.push({
           terminalId: terminal.id,
           terminalName: terminal.name,
           agentId: match.agent.id,
           agentLabel: match.agent.label,
           pid: match.pid,
+          ...(activity === undefined ? {} : { activity }),
           ...(found.cwd === undefined ? {} : { cwd: found.cwd }),
           cwdSource: found.source,
         });
@@ -93,6 +101,27 @@ export class DetectAgentTerminals {
     }
 
     return { detected, trace: { at: started, processCount: snapshot.length, durationMs: Date.now() - started, terminals: traces } };
+  }
+
+  // An agent counts as busy when it or any child it spawned (tools, builds) used CPU.
+  private async observeActivity(index: ProcessIndex, agentPids: number[]): Promise<Map<number, AgentActivity>> {
+    const result = new Map<number, AgentActivity>();
+    const trees = new Map(agentPids.map((pid) => [pid, descendantsOf(index, pid).map((p) => p.pid)]));
+    let cpu = new Map<number, number>();
+    try {
+      cpu = await this.deps.cpu.cpuSecondsOf([...new Set([...trees.values()].flat())]);
+    } catch (error) {
+      this.deps.logger.warn(`cpu lookup failed: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    const now = Date.now();
+    for (const [pid, tree] of trees) {
+      if (!cpu.has(pid)) continue;
+      const total = tree.reduce((sum, p) => sum + (cpu.get(p) ?? 0), 0);
+      const activity = this.activity.observe(pid, total, now);
+      if (activity !== undefined) result.set(pid, activity);
+    }
+    this.activity.retain(agentPids);
+    return result;
   }
 
   private async pickCwd(

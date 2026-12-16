@@ -1,3 +1,4 @@
+import type { ChangedFile } from '../domain/changes';
 import type { AgentDefinition } from '../domain/agents';
 import type { ProcessInfo } from '../domain/processes';
 import type { Worktree } from '../domain/worktree';
@@ -12,6 +13,13 @@ export interface GitGateway {
   listRefs(repoPath: string): Promise<RepoRefs>;
   // A message when the name cannot be used for a new branch, else undefined.
   validateBranchName(repoPath: string, name: string): Promise<string | undefined>;
+}
+// Read-only view of what one worktree changed since HEAD.
+export interface WorktreeContents {
+  // Staged, unstaged and untracked files, with line counts where they can be known.
+  changes(worktreePath: string): Promise<ChangedFile[]>;
+  // Content of a file at HEAD; undefined when it does not exist there.
+  fileAtHead(worktreePath: string, relativePath: string): Promise<string | undefined>;
 }
 export interface RepoRefs { localBranches: string[]; remoteBranches: string[]; defaultRef?: string }
 export interface WorktreeWriter {
@@ -34,4 +42,6 @@ export interface TerminalSnapshot { id: string; name: string; shellPid?: number;
 export interface TerminalGateway extends ChangeSource { list(): Promise<TerminalSnapshot[]>; focus(terminalId: string): boolean; count(): number }
 export interface ProcessSnapshotProvider { snapshot(): Promise<ProcessInfo[]> }
 // Canonical paths; pids that cannot be resolved are omitted.
+// CPU time (user + system) per pid; pids that cannot be read are omitted.
+export interface CpuTimeReader { cpuSecondsOf(pids: number[]): Promise<Map<number, number>> }
 export interface CwdResolver { cwdOf(pids: number[]): Promise<Map<number, string>> }
