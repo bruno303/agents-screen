@@ -1,7 +1,8 @@
-import { realpath as fsRealpath } from 'node:fs/promises';
-import { isAbsolute } from 'node:path';
+import { readFile, realpath as fsRealpath, stat } from 'node:fs/promises';
+import { isAbsolute, join } from 'node:path';
 import { GitCommandError, NotAGitRepositoryError } from '../../application/errors';
-import type { GitGateway, RepoRefs } from '../../application/ports';
+import type { GitGateway, RepoRefs, WorktreeContents } from '../../application/ports';
+import { parseNumstat, parseStatusPorcelain, type ChangedFile, type LineStats } from '../../domain/changes';
 import { parseWorktreePorcelain, toWorktrees, type Worktree } from '../../domain/worktree';
 import { runFile, type RunFile, type RunResult } from '../exec/runFile';
 
@@ -15,7 +16,26 @@ const GIT_ENV: NodeJS.ProcessEnv = {
   LC_ALL: 'C',
 };
 
-export class GitCliGateway implements GitGateway {
+// A large monorepo lists hundreds of thousands of paths.
+const LISTING_MAX_BUFFER = 64 * 1024 * 1024;
+
+// Reading every untracked file of a repo that forgot to ignore node_modules would stall the panel.
+const MAX_UNTRACKED_COUNTED = 300;
+const MAX_COUNTED_BYTES = 1024 * 1024;
+
+async function countLines(path: string): Promise<LineStats | undefined> {
+  try {
+    if ((await stat(path)).size > MAX_COUNTED_BYTES) return undefined;
+    const text = await readFile(path, 'utf8');
+    if (text.includes('\0')) return undefined;
+    const newlines = text.split('\n').length - 1;
+    return { added: text === '' ? 0 : newlines + (text.endsWith('\n') ? 0 : 1), removed: 0 };
+  } catch {
+    return undefined;
+  }
+}
+
+export class GitCliGateway implements GitGateway, WorktreeContents {
   constructor(
     private readonly gitPath: () => string,
     private readonly run: RunFile = runFile,
@@ -81,6 +101,33 @@ export class GitCliGateway implements GitGateway {
     return undefined;
   }
 
+  async changes(worktreePath: string): Promise<ChangedFile[]> {
+    const [status, numstat] = await Promise.all([
+      this.git(worktreePath, ['status', '--porcelain=v1', '-z', '--untracked-files=all'], LISTING_MAX_BUFFER),
+      // Fails before the first commit; every file is then untracked or added and has no baseline to count against.
+      this.git(worktreePath, ['diff', 'HEAD', '--numstat', '-z', '--no-ext-diff'], LISTING_MAX_BUFFER),
+    ]);
+    if (status.code !== 0) throw this.failure('git status', status);
+    const stats = numstat.code === 0 ? parseNumstat(numstat.stdout) : new Map<string, LineStats>();
+    const changes = parseStatusPorcelain(status.stdout);
+    let counted = 0;
+    return Promise.all(
+      changes.map(async (change) => {
+        let found = stats.get(change.path);
+        // Untracked files are invisible to git diff, so count their lines directly.
+        if (!found && change.kind === 'untracked' && counted++ < MAX_UNTRACKED_COUNTED) {
+          found = await countLines(join(worktreePath, change.path));
+        }
+        return found ? { ...change, stats: found } : change;
+      }),
+    );
+  }
+
+  async fileAtHead(worktreePath: string, relativePath: string): Promise<string | undefined> {
+    const result = await this.git(worktreePath, ['show', `HEAD:${relativePath}`], LISTING_MAX_BUFFER);
+    return result.code === 0 ? result.stdout : undefined;
+  }
+
   private async defaultRef(repoPath: string, local: string[], remote: string[]): Promise<string | undefined> {
     const head = await this.git(repoPath, ['symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD']);
     const resolved = head.code === 0 ? head.stdout.trim() : '';
@@ -88,11 +135,11 @@ export class GitCliGateway implements GitGateway {
     return ['origin/main', 'origin/master'].find((r) => remote.includes(r)) ?? ['main', 'master'].find((b) => local.includes(b));
   }
 
-  private git(repoPath: string, args: string[]): Promise<RunResult> {
+  private git(repoPath: string, args: string[], maxBuffer?: number): Promise<RunResult> {
     if (!isAbsolute(repoPath)) {
       throw new GitCommandError(`Path must be absolute: ${repoPath}`, '', undefined);
     }
-    return this.run(this.gitPath(), ['-C', repoPath, ...args], { timeoutMs: GIT_TIMEOUT_MS, env: GIT_ENV });
+    return this.run(this.gitPath(), ['-C', repoPath, ...args], { timeoutMs: GIT_TIMEOUT_MS, env: GIT_ENV, ...(maxBuffer === undefined ? {} : { maxBuffer }) });
   }
 
   private failure(what: string, result: RunResult): GitCommandError {

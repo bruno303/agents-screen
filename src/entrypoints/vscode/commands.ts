@@ -22,6 +22,7 @@ export interface CommandDeps {
   refreshWorktrees: () => Promise<void>;
   // Finds a worktree row in the refreshed tree and selects it.
   revealWorktree: (path: string) => Promise<TreeNode | undefined>;
+  openInspector: (path: string, label: string) => void;
   refresh: () => Promise<void>;
   refreshAgents: () => Promise<void>;
   // Builds the whole diagnostics report; the command only prints and reveals it.
@@ -195,6 +196,11 @@ export function registerCommands(deps: CommandDeps): vscode.Disposable[] {
     vscode.commands.registerCommand('worktreeAgents.diagnostics', guarded(async () => {
       deps.output.appendLine(await deps.diagnostics());
       deps.output.show(true);
+    })),
+
+    vscode.commands.registerCommand('worktreeAgents.openInspector', guarded((node?: TreeNode) => {
+      if (node?.kind === 'worktree') deps.openInspector(node.worktree.worktree.path, worktreeLabel(node.worktree.worktree));
+      else void vscode.window.showInformationMessage('Select a worktree in the Worktree Agents view.');
     })),
 
     vscode.commands.registerCommand('worktreeAgents.openTerminal', guarded((node?: TreeNode) => {

@@ -2,6 +2,8 @@ import { assignToWorktree } from './assignment';
 import type { Project } from './project';
 import { worktreeLabel, type Worktree } from './worktree';
 
+import type { AgentActivity } from './agentActivity';
+
 export interface AgentTerminal {
   terminalId: string;
   terminalName: string;
@@ -9,6 +11,8 @@ export interface AgentTerminal {
   agentLabel: string;
   pid: number;
   cwd?: string;
+  // Absent until a second observation gives a CPU baseline.
+  activity?: AgentActivity;
   cwdSource: 'process' | 'shell-integration' | 'creation-options' | 'none';
 }
 export interface WorktreeNode { worktree: Worktree; agents: AgentTerminal[] }

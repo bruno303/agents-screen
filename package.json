@@ -88,6 +88,12 @@
         "icon": "$(refresh)"
       },
       {
+        "command": "worktreeAgents.openInspector",
+        "title": "Show Changes",
+        "category": "Worktree Agents",
+        "icon": "$(diff)"
+      },
+      {
         "command": "worktreeAgents.openTerminal",
         "title": "Open Terminal Here",
         "category": "Worktree Agents",
@@ -156,6 +162,11 @@
       ],
       "view/item/context": [
         {
+          "command": "worktreeAgents.openInspector",
+          "when": "view == worktreeAgents.projects && viewItem =~ /^worktree\\.(primary|linked)$/",
+          "group": "inline@0"
+        },
+        {
           "command": "worktreeAgents.openTerminal",
           "when": "view == worktreeAgents.projects && (viewItem =~ /^project\\./ || viewItem =~ /^worktree\\.(primary|linked)$/)",
           "group": "inline@1"
@@ -199,6 +210,10 @@
       "commandPalette": [
         {
           "command": "worktreeAgents.removeProject",
+          "when": "false"
+        },
+        {
+          "command": "worktreeAgents.openInspector",
           "when": "false"
         },
         {

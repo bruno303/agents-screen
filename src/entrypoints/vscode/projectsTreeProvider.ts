@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
 import type { SidebarService } from '../../application/sidebarService';
+import { activityUri } from './agentDecorations';
 import { buildTree, childrenOf, describeNode, parentOf, type NodeDescriptor, type TreeNode } from './treeNodes';
 
 const COLLAPSIBLE: Record<NodeDescriptor['collapsible'], vscode.TreeItemCollapsibleState> = {
@@ -17,6 +18,7 @@ export class ProjectsTreeProvider implements vscode.TreeDataProvider<TreeNode>, 
   constructor(
     private readonly service: SidebarService,
     private readonly home: string,
+    private readonly mediaUri: vscode.Uri,
   ) {
     this.subscription = service.onDidChange(() => { this.emitter.fire(undefined); });
   }
@@ -52,7 +54,7 @@ export class ProjectsTreeProvider implements vscode.TreeDataProvider<TreeNode>, 
   }
 
   getTreeItem(element: TreeNode): vscode.TreeItem {
-    return toTreeItem(describeNode(element, { home: this.home }));
+    return toTreeItem(describeNode(element, { home: this.home }), this.mediaUri);
   }
 
   dispose(): void {
@@ -63,12 +65,15 @@ export class ProjectsTreeProvider implements vscode.TreeDataProvider<TreeNode>, 
 }
 
 // The only place a descriptor becomes a vscode.TreeItem.
-function toTreeItem(d: NodeDescriptor): vscode.TreeItem {
+function toTreeItem(d: NodeDescriptor, mediaUri: vscode.Uri): vscode.TreeItem {
   const item = new vscode.TreeItem(d.label, COLLAPSIBLE[d.collapsible]);
   item.id = d.id;
   item.description = d.description;
   item.tooltip = d.tooltip;
-  item.iconPath = new vscode.ThemeIcon(d.icon.id);
+  item.iconPath = d.icon.logo
+    ? vscode.Uri.joinPath(mediaUri, 'agents', `${d.icon.logo}.svg`)
+    : new vscode.ThemeIcon(d.icon.id, d.icon.color ? new vscode.ThemeColor(d.icon.color) : undefined);
+  if (d.activity) item.resourceUri = activityUri(d.id, d.activity);
   item.contextValue = d.contextValue;
   if (d.command) item.command = { title: d.label, command: d.command.command, arguments: d.command.arguments };
   return item;

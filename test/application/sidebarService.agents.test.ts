@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { SidebarService } from '../../src/application/sidebarService';
 import { DetectAgentTerminals } from '../../src/application/useCases/detectAgentTerminals';
 import {
-  FakeCwdResolver, FakeGit, FakePaths, FakeProcessSnapshot, FakeSettings, FakeStore, FakeTerminalGateway, FakeWorkspace, MemoryLogger, wt,
+  FakeCpuTimeReader, FakeCwdResolver, FakeGit, FakePaths, FakeProcessSnapshot, FakeSettings, FakeStore, FakeTerminalGateway, FakeWorkspace, MemoryLogger, wt,
 } from '../helpers/fakes';
 
 function setup() {
@@ -16,7 +16,7 @@ function setup() {
   const cwds = new FakeCwdResolver(new Map([[101, '/r/app/nested/src']]));
   const logger = new MemoryLogger();
   const paths = new FakePaths();
-  const detect = new DetectAgentTerminals({ terminals, processes, cwds, paths, settings: new FakeSettings(), logger });
+  const detect = new DetectAgentTerminals({ terminals, processes, cwds, cpu: new FakeCpuTimeReader(), paths, settings: new FakeSettings(), logger });
   const service = new SidebarService({ store: new FakeStore(['/r/app']), workspace: new FakeWorkspace(), git, paths, logger, detect });
   let changes = 0;
   service.onDidChange(() => { changes++; });

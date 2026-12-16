@@ -1,6 +1,6 @@
 import { NotAGitRepositoryError } from '../../src/application/errors';
 import type {
-  CwdResolver, Disposable, GitGateway, Logger, PathResolver, ProcessSnapshotProvider, ProjectStore, Settings, TerminalGateway,
+  CpuTimeReader, CwdResolver, Disposable, GitGateway, Logger, PathResolver, ProcessSnapshotProvider, ProjectStore, Settings, TerminalGateway,
   TerminalLocation, TerminalOpener, TerminalSnapshot, WorkspaceFolders, RepoRefs, WorktreeWriter,
 } from '../../src/application/ports';
 import { DEFAULT_AGENTS, type AgentDefinition } from '../../src/domain/agents';
@@ -112,6 +112,13 @@ export class FakeProcessSnapshot implements ProcessSnapshotProvider {
     this.calls++;
     if (this.error) throw this.error;
     return this.processes;
+  }
+}
+
+export class FakeCpuTimeReader implements CpuTimeReader {
+  constructor(public seconds = new Map<number, number>()) {}
+  async cpuSecondsOf(pids: number[]): Promise<Map<number, number>> {
+    return new Map(pids.flatMap((pid) => (this.seconds.has(pid) ? [[pid, this.seconds.get(pid) as number] as [number, number]] : [])));
   }
 }
 
