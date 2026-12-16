@@ -19,6 +19,7 @@ const EXPECTED_FILES = [
   'dist/extension.js',
   'media/agents/claude.svg',
   'media/agents/opencode.svg',
+  'media/icon.png',
   'media/worktree-agents.svg',
   'package.json',
 ].sort();
