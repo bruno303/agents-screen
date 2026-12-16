@@ -8,6 +8,8 @@ A VS Code extension (Linux and macOS) that approximates Orca's sidebar: several 
 - Projects come from your own list (`Add Project...`) plus the folders of the open workspace.
 - Terminals running `claude` or `opencode` appear under the worktree they run in; clicking one focuses it. The Activity Bar icon shows how many there are.
 - **Create** a worktree from the `+` button on a project (branch name, then base ref) and **remove** linked worktrees from their context menu. Both go through the built-in Git extension, so `git.worktreeIncludeFiles`, `git.worktreeSymlinkFolders` and `runOn: worktreeCreated` tasks apply; the Git extension must be enabled. Removing a dirty worktree shows the Git extension's own Force Delete prompt; agent terminals in a removed worktree are not closed.
+- Agent rows carry the agent's logo (Claude Code, OpenCode). Project, worktree and agent icons are colored from the theme. The label turns **green with a `●` badge while the agent is working** and gray while it is idle.
+- **Show Changes** (the diff button on a worktree row) opens a panel beside the editor with the files that worktree changed: status, `+added −removed` per file and in total. Click a file to diff it against HEAD. The panel follows the selected worktree.
 - Per project or worktree: open a terminal there, open in a new window, copy the path, reveal in the file manager.
 
 ## Requirements
@@ -38,9 +40,17 @@ Add a launcher that hides the real binary, for example a Node wrapper, in `setti
 ]
 ```
 
-Limits: agents inside tmux, screen, ssh or docker are not descendants of the terminal's shell and are not detected; terminals belong to one VS Code window, so other windows are not aggregated; no working/idle status is shown.
+Limits: agents inside tmux, screen, ssh or docker are not descendants of the terminal's shell and are not detected; terminals belong to one VS Code window, so other windows are not aggregated.
 
 Run **Worktree Agents: Show Diagnostics** to print the platform, the process adapters, the git version, the effective agent definitions and the last detection (per terminal: shell pid, matches with redacted command lines, resolved directory) to the output channel. Use it to find out why a terminal is not detected.
+
+### Working and idle
+
+Whether an agent is busy cannot be queried, so it is inferred: on each poll the extension compares the CPU time used by the agent process and its children (tools, builds) with the previous poll. At least 3% CPU, or a child process exiting, counts as working; anything else is idle. The first poll after an agent appears shows no status because there is nothing to compare with. Polling pauses while the window is unfocused, so the status can be stale until you return to it. Linux reads `/proc/<pid>/stat`; macOS uses `ps -o cputime`.
+
+## Changes panel
+
+Counts come from `git diff HEAD --numstat`, so staged and unstaged changes are merged into one number per file. Untracked files are counted by reading them (all lines count as added); binary files, files over 1 MB and untracked files beyond the first 300 show no size. Extensions cannot add views to the secondary side bar, so the panel opens in an editor column; drag that group wherever you like.
 
 ## Settings
 
@@ -67,4 +77,4 @@ If a terminal running an agent is not listed, run **Worktree Agents: Show Diagno
 - Press F5 ("Run Extension") to start an extension host; `bash scripts/make-fixture.sh` builds a demo repository.
 - `npm ci && npm run ci` runs lint, typecheck and tests.
 - `npm run test:e2e` runs the smoke test in a real VS Code (downloads VS Code; needs a display, on Linux for example `xvfb-run -a npm run test:e2e`). Set `VSCODE_VERSION` to pick a version.
-- `npm run package` builds the `.vsix`; install it with `code --install-extension vscode-worktree-agents-0.1.0.vsix`.
+- `npm run package` builds the `.vsix`; install it with `code --install-extension vscode-worktree-agents-0.2.0.vsix`.

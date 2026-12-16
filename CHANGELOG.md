@@ -3,6 +3,16 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.2.0]
+
+### Added
+
+- Theme-colored icons for projects, worktrees and agents.
+- Claude Code and OpenCode logos on agent rows.
+- Working/idle status for each agent, shown as label color and a badge. It is inferred from the CPU time of the agent and its child processes (`/proc` on Linux, `ps` on macOS), so treat it as a heuristic.
+- **Show Changes** on worktree rows: a panel beside the editor listing the files a worktree changed, with added and removed line counts per file and in total. Clicking a file opens a diff against HEAD. The panel follows the selected worktree.
+- Marketplace icon and gallery banner.
+
 ## [0.1.0]
 
 ### Added
