@@ -116,9 +116,10 @@ describe('manifest invariants', () => {
     expect(publishedFiles()).toContain('schemas/scripts.schema.json');
   });
 
-  it('offers the scripts editor in the palette and the view overflow', () => {
+  it('offers the scripts editor in the palette and as a button in the view title', () => {
     expect(manifest.contributes.commands.map((c) => c.command)).toContain('worktreeAgents.editScripts');
-    expect(manifest.contributes.menus['view/title'].map((i) => i.command)).toContain('worktreeAgents.editScripts');
+    const entry = manifest.contributes.menus['view/title'].find((i) => i.command === 'worktreeAgents.editScripts');
+    expect((entry as { group?: string }).group).toMatch(/^navigation/);
     expect(manifest.contributes.menus.commandPalette).not.toContainEqual({ command: 'worktreeAgents.editScripts', when: 'false' });
   });
 

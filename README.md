@@ -34,7 +34,7 @@ A VS Code extension (Linux and macOS) that approximates Orca's sidebar: several 
 Commands to run after a worktree is created (install dependencies, copy `.env`) and before it is removed (stop containers, drop a database). They live in one file on your machine, never in a project, so a repository cannot ship commands for the extension to run:
 
 - `$XDG_CONFIG_HOME/worktree-agents/scripts.json` when `XDG_CONFIG_HOME` is an absolute path, else `~/.config/worktree-agents/scripts.json` (Linux and macOS).
-- Run **Worktree Agents: Edit Setup/Teardown Scripts** (Command Palette or the view's `...` menu) to open it; it is created from a template when missing. The file is validated against a schema while you edit and re-read on every create or remove.
+- Run **Worktree Agents: Edit Setup/Teardown Scripts** (the gear button in the view's title bar, or the Command Palette) to open it; it is created from a template when missing. The file is validated against a schema while you edit and re-read on every create or remove.
 
 ```json
 {

@@ -154,7 +154,7 @@
         "command": "worktreeAgents.editScripts",
         "title": "Edit Setup/Teardown Scripts",
         "category": "Worktree Agents",
-        "icon": "$(edit)"
+        "icon": "$(settings-gear)"
       }
     ],
     "menus": {
@@ -177,7 +177,7 @@
         {
           "command": "worktreeAgents.editScripts",
           "when": "view == worktreeAgents.projects",
-          "group": "9_diagnostics@2"
+          "group": "navigation@3"
         }
       ],
       "view/item/context": [
