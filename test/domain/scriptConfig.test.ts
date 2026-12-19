@@ -1,5 +1,9 @@
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { commandsFor, expandHome, parseScriptConfig, scriptBody, scriptEnv, SCRIPT_CONFIG_TEMPLATE, type ScriptConfig } from '../../src/domain/scriptConfig';
+import { commandsFor, expandHome, parseScriptConfig, scriptEnv, scriptFile, SCRIPT_CONFIG_TEMPLATE, type ScriptConfig } from '../../src/domain/scriptConfig';
 
 function parsed(value: unknown): ScriptConfig {
   const result = parseScriptConfig(JSON.stringify(value));
@@ -64,7 +68,26 @@ describe('helpers', () => {
     expect(scriptEnv({ worktreePath: '/w', primaryPath: '/p', branch: 'b' }).BRANCH).toBe('b');
   });
 
-  it('stops at the first failing command', () => {
-    expect(scriptBody(['a', 'b'])).toBe('set -e\na\nb');
+  it('builds a script that stops at the first failure and keeps quotes, ${} and odd values intact', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'wa-script-'));
+    try {
+      const marker = join(dir, 'out');
+      const script = scriptFile({
+        cwd: dir,
+        env: { BRANCH: "it's ${cwd} $HOME" },
+        commands: [`cwd=mine; printf '%s|%s|%s' 'a b' "\${cwd}" "$BRANCH" > out`, 'false', 'touch never'],
+      });
+      const result = spawnSync('/bin/sh', ['-c', script], { encoding: 'utf8' });
+      expect(result.status).toBe(1);
+      expect(readFileSync(marker, 'utf8')).toBe("a b|mine|it's ${cwd} $HOME");
+      expect(existsSync(join(dir, 'never'))).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('fails instead of running in the wrong folder when cwd is missing', () => {
+    const result = spawnSync('/bin/sh', ['-c', scriptFile({ cwd: '/nonexistent/wa', env: {}, commands: ['touch ran'] })], { encoding: 'utf8' });
+    expect(result.status).not.toBe(0);
   });
 });

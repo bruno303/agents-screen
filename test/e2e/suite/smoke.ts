@@ -158,4 +158,22 @@ export const tests: E2eTest[] = [
       spawnSync('rm', ['-f', marker]);
     },
   },
+  {
+    // User commands must reach /bin/sh untouched: VS Code would otherwise rewrite ${cwd} and drop the quotes around 'a b'.
+    name: 'script commands are not altered by task quoting or variable substitution',
+    fn: async () => {
+      const testApi = await activate();
+      const cwd = join(env('WA_E2E_FIXTURE'), 'main');
+      const marker = join(cwd, '.e2e-quoting-marker');
+
+      const run = await testApi.runScript({
+        cwd,
+        env: { BRANCH: "it's ${cwd}" },
+        commands: [`cwd=mine; printf '%s|%s|%s' 'a b' "\${cwd}" "$BRANCH" > "${marker}"`],
+      });
+      assert.equal(run.exitCode, 0);
+      assert.equal(readFileSync(marker, 'utf8'), "a b|mine|it's ${cwd}");
+      spawnSync('rm', ['-f', marker]);
+    },
+  },
 ];

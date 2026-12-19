@@ -83,7 +83,14 @@ export function scriptEnv(request: { worktreePath: string; primaryPath: string; 
   return env;
 }
 
-// Stops at the first failing command, so a later step never runs on a broken earlier one.
-export function scriptBody(commands: readonly string[]): string {
-  return ['set -e', ...commands].join('\n');
+function shellQuote(value: string): string {
+  return `'${value.replaceAll("'", "'\\''")}'`;
+}
+
+// The whole run as one sh script. cwd and env go inside it, not into the task: VS Code rewrites
+// ${...} and re-quotes everything it is handed, and none of that may touch a user's commands.
+// `set -e` stops at the first failing command, so a later step never runs on a broken earlier one.
+export function scriptFile(request: { cwd: string; env: Record<string, string>; commands: readonly string[] }): string {
+  const exports = Object.entries(request.env).map(([name, value]) => `export ${name}=${shellQuote(value)}`);
+  return ['set -e', `cd ${shellQuote(request.cwd)}`, ...exports, ...request.commands, ''].join('\n');
 }
