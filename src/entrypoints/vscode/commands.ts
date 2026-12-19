@@ -1,11 +1,12 @@
 import * as vscode from 'vscode';
 import { NotAGitRepositoryError } from '../../application/errors';
-import type { GitGateway, Logger, RepoRefs } from '../../application/ports';
+import type { GitGateway, Logger, RepoRefs, Settings } from '../../application/ports';
 import type { AddProject } from '../../application/useCases/addProject';
 import type { CreateWorktree } from '../../application/useCases/createWorktree';
 import type { FocusAgentTerminal } from '../../application/useCases/focusAgentTerminal';
 import type { OpenWorktreeTerminal } from '../../application/useCases/openWorktreeTerminal';
 import type { RemoveProject } from '../../application/useCases/removeProject';
+import type { BranchOutcome, DeleteBranch } from '../../application/useCases/deleteBranch';
 import type { RemoveWorktree } from '../../application/useCases/removeWorktree';
 import { worktreeLabel } from '../../domain/worktree';
 import type { ProjectNode } from '../../domain/sidebarModel';
@@ -18,6 +19,8 @@ export interface CommandDeps {
   focusAgentTerminal: FocusAgentTerminal;
   createWorktree: CreateWorktree;
   removeWorktree: RemoveWorktree;
+  deleteBranch: DeleteBranch;
+  settings: Pick<Settings, 'deleteBranchOnRemove'>;
   git: Pick<GitGateway, 'listRefs' | 'validateBranchName'>;
   refreshWorktrees: () => Promise<void>;
   // Finds a worktree row in the refreshed tree and selects it.
@@ -62,6 +65,35 @@ function pathOf(node: TreeNode | undefined): string | undefined {
 
 export function registerCommands(deps: CommandDeps): vscode.Disposable[] {
   const { logger } = deps;
+
+  // The worktree is already gone here, so every branch problem is a notice, never an error.
+  const reportBranch = async (outcome: BranchOutcome, repoPath: string): Promise<void> => {
+    switch (outcome.status) {
+      case 'deleted':
+        void vscode.window.showInformationMessage(`Removed the worktree and deleted branch ${outcome.branch}.`);
+        return;
+      case 'protected':
+        void vscode.window.showInformationMessage(`Removed the worktree. Branch ${outcome.branch} was kept because it is the default branch.`);
+        return;
+      case 'failed':
+        logger.warn(`Could not delete branch ${outcome.branch}: ${outcome.message}`);
+        void vscode.window.showWarningMessage(`Removed the worktree, but branch ${outcome.branch} could not be deleted: ${outcome.message}`);
+        return;
+      case 'notMerged': {
+        const force = await vscode.window.showWarningMessage(
+          `Branch ${outcome.branch} has commits that are not merged.`,
+          { modal: true, detail: 'The worktree is already removed. Deleting the branch discards those commits from every branch (a squash-merge also looks unmerged to git).' },
+          'Delete Branch Anyway',
+        );
+        if (force !== 'Delete Branch Anyway') {
+          void vscode.window.showInformationMessage(`Removed the worktree. Branch ${outcome.branch} was kept.`);
+          return;
+        }
+        await reportBranch(await deps.deleteBranch.execute({ repoPath, branch: outcome.branch, force: true }), repoPath);
+        return;
+      }
+    }
+  };
 
   // Wraps every handler so a failure is shown and logged, never thrown into VS Code.
   const guarded = <A extends unknown[]>(fn: (...args: A) => Promise<void> | void) =>
@@ -174,15 +206,29 @@ export function registerCommands(deps: CommandDeps): vscode.Disposable[] {
         return;
       }
       const { worktree, agents } = node.worktree;
+      const repoPath = node.project.project.path;
+      const branch = worktree.detached ? undefined : worktree.branch;
+      const policy = deps.settings.deleteBranchOnRemove();
+
       const detail = [
         worktree.path,
         agents.length > 0 ? `${agents.length} agent terminal(s) in this worktree will not be closed.` : '',
+        branch !== undefined && policy === 'always' ? `Branch ${branch} will be deleted too.` : '',
       ].filter((line) => line !== '').join('\n');
-      const choice = await vscode.window.showWarningMessage(`Remove worktree ${worktreeLabel(worktree)}?`, { modal: true, detail }, 'Remove');
-      if (choice !== 'Remove') return;
+      const withBranch = 'Remove + Delete Branch';
+      const choice = await vscode.window.showWarningMessage(
+        `Remove worktree ${worktreeLabel(worktree)}?`,
+        { modal: true, detail },
+        'Remove',
+        ...(branch !== undefined && policy === 'ask' ? [withBranch] : []),
+      );
+      if (choice === undefined) return;
+      const deleteBranch = branch !== undefined && (choice === withBranch || policy === 'always');
 
-      await deps.removeWorktree.execute({ repoPath: node.project.project.path, worktree, label: worktreeLabel(worktree) });
+      const result = await deps.removeWorktree.execute({ repoPath, worktree, label: worktreeLabel(worktree), deleteBranch });
       await deps.refreshWorktrees();
+      if (result.branch) await reportBranch(result.branch, repoPath);
+      else void vscode.window.showInformationMessage(`Removed worktree ${worktreeLabel(worktree)}.`);
     })),
 
     vscode.commands.registerCommand('worktreeAgents.refresh', guarded(() => deps.refresh())),

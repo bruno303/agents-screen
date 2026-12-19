@@ -3,6 +3,12 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+
+- Removing a worktree can delete its local branch too: a **Remove + Delete Branch** button, or `worktreeAgents.deleteBranchOnRemove` (`ask`, `always`, `never`). Git's safe delete is tried first; a branch with unmerged commits is only deleted after a second confirmation, and the default branch is never deleted.
+
 ## [0.2.0]
 
 ### Added

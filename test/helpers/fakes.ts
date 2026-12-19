@@ -1,6 +1,6 @@
 import { NotAGitRepositoryError } from '../../src/application/errors';
 import type {
-  CpuTimeReader, CwdResolver, Disposable, GitGateway, Logger, PathResolver, ProcessSnapshotProvider, ProjectStore, Settings, TerminalGateway,
+  BranchDeletion, CpuTimeReader, DeleteBranchPolicy, CwdResolver, Disposable, GitGateway, Logger, PathResolver, ProcessSnapshotProvider, ProjectStore, Settings, TerminalGateway,
   TerminalLocation, TerminalOpener, TerminalSnapshot, WorkspaceFolders, RepoRefs, WorktreeWriter,
 } from '../../src/application/ports';
 import { DEFAULT_AGENTS, type AgentDefinition } from '../../src/domain/agents';
@@ -26,6 +26,15 @@ export class FakeGit implements GitGateway {
   invalidNames = new Map<string, string>();
   validated: string[] = [];
   async listRefs(_repoPath: string): Promise<RepoRefs> { return this.refs; }
+  // branch -> result per attempt; absent means `deleted`.
+  branchResults = new Map<string, BranchDeletion>();
+  deletedBranches: { repoPath: string; branch: string; force: boolean }[] = [];
+  async deleteBranch(repoPath: string, branch: string, options: { force: boolean }): Promise<BranchDeletion> {
+    this.deletedBranches.push({ repoPath, branch, force: options.force });
+    const result = this.branchResults.get(branch) ?? { status: 'deleted' as const };
+    // A forced attempt succeeds, as in git.
+    return options.force && result.status === 'notMerged' ? { status: 'deleted' } : result;
+  }
   async validateBranchName(_repoPath: string, name: string): Promise<string | undefined> {
     this.validated.push(name);
     return this.invalidNames.get(name);
@@ -99,9 +108,11 @@ export class FakeSettings extends Emitter implements Settings {
   location: TerminalLocation = 'panel';
   agentDefs: AgentDefinition[] = DEFAULT_AGENTS.map((a) => ({ ...a }));
   pollMs = 3000;
+  deletePolicy: DeleteBranchPolicy = 'ask';
   terminalLocation(): TerminalLocation { return this.location; }
   agents(): AgentDefinition[] { return this.agentDefs; }
   pollIntervalMs(): number { return this.pollMs; }
+  deleteBranchOnRemove(): DeleteBranchPolicy { return this.deletePolicy; }
 }
 
 export class FakeProcessSnapshot implements ProcessSnapshotProvider {

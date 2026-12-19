@@ -13,7 +13,10 @@ export interface GitGateway {
   listRefs(repoPath: string): Promise<RepoRefs>;
   // A message when the name cannot be used for a new branch, else undefined.
   validateBranchName(repoPath: string, name: string): Promise<string | undefined>;
+  // Never throws for a refusal by git: that is a result so the caller can offer to force.
+  deleteBranch(repoPath: string, branch: string, options: { force: boolean }): Promise<BranchDeletion>;
 }
+export type BranchDeletion = { status: 'deleted' } | { status: 'notMerged' } | { status: 'failed'; message: string };
 // Read-only view of what one worktree changed since HEAD.
 export interface WorktreeContents {
   // Staged, unstaged and untracked files, with line counts where they can be known.
@@ -32,10 +35,12 @@ export interface WorkspaceFolders extends ChangeSource { folders(): string[] }
 // Falls back to the input when the path cannot be resolved.
 export interface PathResolver { realpath(path: string): Promise<string> }
 export type TerminalLocation = 'panel' | 'editor';
+export type DeleteBranchPolicy = 'ask' | 'always' | 'never';
 export interface Settings extends ChangeSource {
   terminalLocation(): TerminalLocation;
   agents(): AgentDefinition[];
   pollIntervalMs(): number;
+  deleteBranchOnRemove(): DeleteBranchPolicy;
 }
 export interface TerminalOpener { open(request: { name: string; cwd: string; location: TerminalLocation }): void }
 export interface TerminalSnapshot { id: string; name: string; shellPid?: number; shellIntegrationCwd?: string; creationCwd?: string }

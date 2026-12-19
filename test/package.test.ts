@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_AGENTS } from '../src/domain/agents';
-import { AGENTS_SETTING, CONFIG_SECTION, POLL_INTERVAL_SETTING, TERMINAL_LOCATION_SETTING } from '../src/infrastructure/vscode/settingKeys';
+import { AGENTS_SETTING, CONFIG_SECTION, DEFAULT_DELETE_BRANCH_POLICY, DELETE_BRANCH_SETTING, POLL_INTERVAL_SETTING, TERMINAL_LOCATION_SETTING } from '../src/infrastructure/vscode/settingKeys';
 
 /**
  * `vsce` ships every file that .vscodeignore does not exclude, so adding a dev
@@ -197,8 +197,12 @@ describe('contributions agree with the code', () => {
 
   it('declares exactly the settings the code reads', () => {
     expect(Object.keys(manifest.contributes.configuration.properties).sort()).toEqual(
-      [TERMINAL_LOCATION_SETTING, AGENTS_SETTING, POLL_INTERVAL_SETTING].sort(),
+      [TERMINAL_LOCATION_SETTING, AGENTS_SETTING, POLL_INTERVAL_SETTING, DELETE_BRANCH_SETTING].sort(),
     );
+  });
+
+  it('defaults deleteBranchOnRemove to the code default', () => {
+    expect(manifest.contributes.configuration.properties[DELETE_BRANCH_SETTING].default).toBe(DEFAULT_DELETE_BRANCH_POLICY);
   });
 
   it('defaults worktreeAgents.agents to DEFAULT_AGENTS', () => {

@@ -268,6 +268,22 @@
           "scope": "application",
           "description": "Where terminals opened from the Worktree Agents view are created."
         },
+        "worktreeAgents.deleteBranchOnRemove": {
+          "type": "string",
+          "enum": [
+            "ask",
+            "always",
+            "never"
+          ],
+          "enumDescriptions": [
+            "Offer a second button to remove the worktree and its branch.",
+            "Always delete the branch after removing a worktree (git refuses it while the branch has unmerged commits; you are asked before forcing).",
+            "Never delete the branch."
+          ],
+          "default": "ask",
+          "scope": "application",
+          "description": "Whether removing a worktree also deletes its local branch."
+        },
         "worktreeAgents.agents": {
           "type": "array",
           "default": [

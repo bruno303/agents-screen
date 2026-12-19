@@ -6,6 +6,7 @@ import { OpenWorktreeTerminal } from '../application/useCases/openWorktreeTermin
 import { InspectWorktree } from '../application/useCases/inspectWorktree';
 import { DetectAgentTerminals } from '../application/useCases/detectAgentTerminals';
 import { FocusAgentTerminal } from '../application/useCases/focusAgentTerminal';
+import { DeleteBranch } from '../application/useCases/deleteBranch';
 import { CreateWorktree } from '../application/useCases/createWorktree';
 import { RemoveProject } from '../application/useCases/removeProject';
 import { RemoveWorktree } from '../application/useCases/removeWorktree';
@@ -111,7 +112,8 @@ export function activate(context: vscode.ExtensionContext): TestApi | undefined 
 
   const writer = new GitExtensionWorktreeWriter(tryGetGitApi, vscode.Uri.file);
   const createWorktree = new CreateWorktree({ git, writer });
-  const removeWorktree = new RemoveWorktree({ writer });
+  const deleteBranch = new DeleteBranch({ git });
+  const removeWorktree = new RemoveWorktree({ writer, deleteBranch });
 
   const commands = registerCommands({
     addProject: new AddProject({ git, store, paths }),
@@ -120,6 +122,8 @@ export function activate(context: vscode.ExtensionContext): TestApi | undefined 
     focusAgentTerminal: new FocusAgentTerminal({ terminals }),
     createWorktree,
     removeWorktree,
+    deleteBranch,
+    settings,
     git,
     refreshWorktrees: () => service.refreshWorktrees(),
     revealWorktree: async (path) => {

@@ -1,7 +1,7 @@
 import { readFile, realpath as fsRealpath, stat } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
 import { GitCommandError, NotAGitRepositoryError } from '../../application/errors';
-import type { GitGateway, RepoRefs, WorktreeContents } from '../../application/ports';
+import type { BranchDeletion, GitGateway, RepoRefs, WorktreeContents } from '../../application/ports';
 import { parseNumstat, parseStatusPorcelain, type ChangedFile, type LineStats } from '../../domain/changes';
 import { parseWorktreePorcelain, toWorktrees, type Worktree } from '../../domain/worktree';
 import { runFile, type RunFile, type RunResult } from '../exec/runFile';
@@ -99,6 +99,14 @@ export class GitCliGateway implements GitGateway, WorktreeContents {
     const exists = await this.git(repoPath, ['show-ref', '--verify', '--quiet', `refs/heads/${name}`]);
     if (exists.code === 0) return 'Branch already exists';
     return undefined;
+  }
+
+  async deleteBranch(repoPath: string, branch: string, options: { force: boolean }): Promise<BranchDeletion> {
+    // `--` keeps a branch name from being read as an option.
+    const result = await this.git(repoPath, ['branch', options.force ? '-D' : '-d', '--', branch]);
+    if (result.code === 0) return { status: 'deleted' };
+    if (/not fully merged/i.test(result.stderr)) return { status: 'notMerged' };
+    return { status: 'failed', message: result.stderr.trim() || `git branch exited with ${result.code}` };
   }
 
   async changes(worktreePath: string): Promise<ChangedFile[]> {
