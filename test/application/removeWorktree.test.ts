@@ -1,13 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { DeleteBranch } from '../../src/application/useCases/deleteBranch';
-import { MissingWorktreeError, RemoveWorktree, WorktreeNotRemovableError } from '../../src/application/useCases/removeWorktree';
-import { FakeGit, FakeWriter, wt } from '../helpers/fakes';
+import { RunWorktreeScripts } from '../../src/application/useCases/runWorktreeScripts';
+import { MissingWorktreeError, RemoveWorktree, TeardownFailedError, WorktreeNotRemovableError } from '../../src/application/useCases/removeWorktree';
+import { FakePaths, FakeScriptConfig, FakeScriptRunner, FakeGit, FakeWriter, MemoryLogger, wt } from '../helpers/fakes';
 
 function setup() {
   const writer = new FakeWriter();
   const git = new FakeGit();
   git.refs = { localBranches: ['main', 'feat'], remoteBranches: [], defaultRef: 'main' };
-  return { writer, git, useCase: new RemoveWorktree({ writer, deleteBranch: new DeleteBranch({ git }) }) };
+  const config = new FakeScriptConfig();
+  const runner = new FakeScriptRunner();
+  const scripts = new RunWorktreeScripts({ config, runner, paths: new FakePaths(), home: '/home/me', logger: new MemoryLogger() });
+  return { writer, git, config, runner, useCase: new RemoveWorktree({ writer, deleteBranch: new DeleteBranch({ git }), scripts }) };
 }
 
 describe('RemoveWorktree', () => {
@@ -77,6 +81,49 @@ describe('RemoveWorktree', () => {
     expect(failure).toBeInstanceOf(MissingWorktreeError);
     expect((failure as Error).message).toContain('git worktree prune');
     expect(writer.removed).toEqual([]);
+  });
+});
+
+describe('RemoveWorktree teardown', () => {
+  const worktree = wt('/p/wt', { branch: 'feat' });
+  const remove = { repoPath: '/p/app', worktree, label: 'feat' };
+
+  it('runs the teardown in the worktree before removing it', async () => {
+    const { writer, config, runner, useCase } = setup();
+    config.text = JSON.stringify({ projects: { '/p/app': { teardown: ['docker compose down'] } } });
+    await useCase.execute(remove);
+    expect(runner.runs).toEqual([{ title: 'Teardown: feat', cwd: '/p/wt', env: { WORKTREE_PATH: '/p/wt', PRIMARY_PATH: '/p/app', BRANCH: 'feat' }, commands: ['docker compose down'] }]);
+    expect(writer.removed).toHaveLength(1);
+  });
+
+  it('removes nothing when the teardown fails, and can be retried without it', async () => {
+    const { writer, config, runner, useCase } = setup();
+    config.text = JSON.stringify({ default: { teardown: ['false'] } });
+    runner.result = { exitCode: 3 };
+    const failure = await useCase.execute(remove).catch((e: unknown) => e);
+    expect(failure).toBeInstanceOf(TeardownFailedError);
+    expect((failure as TeardownFailedError).message).toContain('code 3');
+    expect((failure as TeardownFailedError).invalidConfig).toBe(false);
+    expect(writer.removed).toEqual([]);
+
+    await useCase.execute({ ...remove, skipTeardown: true });
+    expect(runner.runs).toHaveLength(1);
+    expect(writer.removed).toHaveLength(1);
+  });
+
+  it('removes nothing when the config file is invalid', async () => {
+    const { writer, config, useCase } = setup();
+    config.text = '{ nope';
+    const failure = await useCase.execute(remove).catch((e: unknown) => e);
+    expect(failure).toBeInstanceOf(TeardownFailedError);
+    expect((failure as TeardownFailedError).invalidConfig).toBe(true);
+    expect(writer.removed).toEqual([]);
+  });
+
+  it('does not run a teardown for a worktree that cannot be removed', async () => {
+    const { runner, useCase } = setup();
+    await expect(useCase.execute({ ...remove, worktree: wt('/p/app', { isPrimary: true }) })).rejects.toBeInstanceOf(WorktreeNotRemovableError);
+    expect(runner.runs).toEqual([]);
   });
 });
 

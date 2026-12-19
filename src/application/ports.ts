@@ -3,6 +3,9 @@ import type { AgentDefinition } from '../domain/agents';
 import type { ProcessInfo } from '../domain/processes';
 import type { Worktree } from '../domain/worktree';
 
+// How a script run ended; exitCode is undefined when the run was stopped before it could report one.
+export interface ScriptRun { exitCode: number | undefined }
+
 export interface Disposable { dispose(): void }
 export interface ChangeSource { onDidChange(listener: () => void): Disposable }
 export interface Logger { info(m: string): void; warn(m: string): void; error(m: string): void }
@@ -29,6 +32,17 @@ export interface WorktreeWriter {
   // Resolves to the path of the created worktree.
   create(repoPath: string, request: { branch: string; base: string }): Promise<string>;
   remove(repoPath: string, worktreePath: string, label: string): Promise<void>;
+}
+export interface ScriptConfigSource {
+  location(): string;
+  // undefined when the file does not exist yet.
+  readText(): Promise<string | undefined>;
+  // Creates the file with `template` when missing; never overwrites. Resolves to its path.
+  ensureExists(template: string): Promise<string>;
+}
+export interface ScriptRunner {
+  // Runs the commands in order in `cwd`, stopping at the first failure, and resolves when they end.
+  run(request: { title: string; cwd: string; env: Record<string, string>; commands: string[] }): Promise<ScriptRun>;
 }
 export interface ProjectStore { list(): Promise<string[]>; add(path: string): Promise<void>; remove(path: string): Promise<void> }
 export interface WorkspaceFolders extends ChangeSource { folders(): string[] }

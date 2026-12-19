@@ -149,6 +149,12 @@
         "title": "Remove Worktree",
         "category": "Worktree Agents",
         "icon": "$(trash)"
+      },
+      {
+        "command": "worktreeAgents.editScripts",
+        "title": "Edit Setup/Teardown Scripts",
+        "category": "Worktree Agents",
+        "icon": "$(edit)"
       }
     ],
     "menus": {
@@ -167,6 +173,11 @@
           "command": "worktreeAgents.diagnostics",
           "when": "view == worktreeAgents.projects",
           "group": "9_diagnostics@1"
+        },
+        {
+          "command": "worktreeAgents.editScripts",
+          "when": "view == worktreeAgents.projects",
+          "group": "9_diagnostics@2"
         }
       ],
       "view/item/context": [
@@ -363,7 +374,13 @@
           "description": "How often, in milliseconds, terminals are inspected for running agents."
         }
       }
-    }
+    },
+    "jsonValidation": [
+      {
+        "fileMatch": "**/worktree-agents/scripts.json",
+        "url": "./schemas/scripts.schema.json"
+      }
+    ]
   },
   "scripts": {
     "vscode:prepublish": "node esbuild.mjs --production",

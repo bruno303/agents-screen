@@ -8,6 +8,7 @@ All notable changes to this project are documented here. The format follows
 ### Added
 
 - Removing a worktree can delete its local branch too: a **Remove + Delete Branch** button, or `worktreeAgents.deleteBranchOnRemove` (`ask`, `always`, `never`). Git's safe delete is tried first; a branch with unmerged commits is only deleted after a second confirmation, and the default branch is never deleted.
+- Setup and teardown scripts: commands run after a worktree is created and before it is removed, read from one user-level file, `~/.config/worktree-agents/scripts.json` (or `$XDG_CONFIG_HOME/worktree-agents/scripts.json`), never from a project. **Worktree Agents: Edit Setup/Teardown Scripts** opens the file, creating it from a template. A failing teardown stops the removal until you confirm.
 
 ## [0.2.0]
 

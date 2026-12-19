@@ -22,6 +22,7 @@ const EXPECTED_FILES = [
   'media/icon.png',
   'media/worktree-agents.svg',
   'package.json',
+  'schemas/scripts.schema.json',
 ].sort();
 
 interface Manifest {
@@ -39,6 +40,7 @@ interface Manifest {
     commands: { command: string; category?: string }[];
     menus: Record<string, { command: string; when?: string }[]>;
     viewsWelcome: { contents: string; when?: string }[];
+    jsonValidation: { fileMatch: string; url: string }[];
     configuration: { properties: Record<string, { default?: unknown; minimum?: number }> };
   };
 }
@@ -105,6 +107,19 @@ describe('manifest invariants', () => {
   it('keeps the E2E tooling out of the published package', () => {
     expect(manifest.devDependencies['@vscode/test-electron']).toBeTruthy();
     expect(publishedFiles().filter((file) => file.startsWith('dist-e2e/') || file.startsWith('test/'))).toEqual([]);
+  });
+
+  it('validates the scripts file against the shipped schema', () => {
+    const [validation] = manifest.contributes.jsonValidation;
+    expect(validation?.fileMatch).toBe('**/worktree-agents/scripts.json');
+    expect(existsSync(resolve(process.cwd(), validation?.url ?? ''))).toBe(true);
+    expect(publishedFiles()).toContain('schemas/scripts.schema.json');
+  });
+
+  it('offers the scripts editor in the palette and the view overflow', () => {
+    expect(manifest.contributes.commands.map((c) => c.command)).toContain('worktreeAgents.editScripts');
+    expect(manifest.contributes.menus['view/title'].map((i) => i.command)).toContain('worktreeAgents.editScripts');
+    expect(manifest.contributes.menus.commandPalette).not.toContainEqual({ command: 'worktreeAgents.editScripts', when: 'false' });
   });
 
   it('has the standard scripts', () => {

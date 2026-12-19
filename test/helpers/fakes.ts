@@ -1,7 +1,7 @@
 import { NotAGitRepositoryError } from '../../src/application/errors';
 import type {
   BranchDeletion, CpuTimeReader, DeleteBranchPolicy, CwdResolver, Disposable, GitGateway, Logger, PathResolver, ProcessSnapshotProvider, ProjectStore, Settings, TerminalGateway,
-  TerminalLocation, TerminalOpener, TerminalSnapshot, WorkspaceFolders, RepoRefs, WorktreeWriter,
+  TerminalLocation, TerminalOpener, TerminalSnapshot, WorkspaceFolders, RepoRefs, ScriptConfigSource, ScriptRun, ScriptRunner, WorktreeWriter,
 } from '../../src/application/ports';
 import { DEFAULT_AGENTS, type AgentDefinition } from '../../src/domain/agents';
 import type { ProcessInfo } from '../../src/domain/processes';
@@ -160,4 +160,29 @@ export class MemoryLogger implements Logger {
   info(m: string): void { this.infos.push(m); }
   warn(m: string): void { this.warns.push(m); }
   error(m: string): void { this.errors.push(m); }
+}
+
+export class FakeScriptConfig implements ScriptConfigSource {
+  constructor(public text: string | undefined = undefined, public readError: Error | undefined = undefined) {}
+  created: string[] = [];
+  location(): string { return '/cfg/scripts.json'; }
+  async readText(): Promise<string | undefined> {
+    if (this.readError) throw this.readError;
+    return this.text;
+  }
+  async ensureExists(template: string): Promise<string> {
+    this.created.push(template);
+    return this.location();
+  }
+}
+
+export class FakeScriptRunner implements ScriptRunner {
+  runs: Parameters<ScriptRunner['run']>[0][] = [];
+  result: ScriptRun = { exitCode: 0 };
+  error: Error | undefined;
+  async run(request: Parameters<ScriptRunner['run']>[0]): Promise<ScriptRun> {
+    this.runs.push(request);
+    if (this.error) throw this.error;
+    return this.result;
+  }
 }

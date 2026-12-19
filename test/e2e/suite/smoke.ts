@@ -1,5 +1,6 @@
 import { strict as assert } from 'node:assert';
-import { realpathSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import * as vscode from 'vscode';
 import type { AgentTerminal, ProjectNode, WorktreeNode } from '../../../src/domain/sidebarModel';
@@ -131,9 +132,30 @@ export const tests: E2eTest[] = [
       const createdReal = realpathSync(created);
       assert.ok(fixtureProject(testApi).worktrees.some((w) => w.worktree.realPath === createdReal), 'created worktree is not listed');
 
-      await testApi.removeWorktree(main, created);
+      const result = await testApi.removeWorktree(main, created, true);
       await testApi.refreshAll();
       assert.ok(!fixtureProject(testApi).worktrees.some((w) => w.worktree.realPath === createdReal), 'removed worktree is still listed');
+      assert.deepEqual(result.branch, { branch: 'e2e/new', status: 'deleted' });
+      const branches = spawnSync('git', ['-C', main, 'branch', '--list', 'e2e/new'], { encoding: 'utf8' }).stdout.trim();
+      assert.equal(branches, '', 'the branch was not deleted');
+    },
+  },
+  {
+    // The only proof that a Task built in code, with no tasks.json, runs, reports its exit code and gets the env.
+    name: 'setup and teardown scripts run as tasks and report their exit code',
+    fn: async () => {
+      const testApi = await activate();
+      const cwd = join(env('WA_E2E_FIXTURE'), 'main');
+      const marker = join(cwd, '.e2e-script-marker');
+
+      const ok = await testApi.runScript({ cwd, env: { BRANCH: 'e2e/branch' }, commands: [`printf '%s' "$BRANCH" > "${marker}"`] });
+      assert.equal(ok.exitCode, 0);
+      assert.equal(readFileSync(marker, 'utf8'), 'e2e/branch');
+
+      const failed = await testApi.runScript({ cwd, env: {}, commands: ['exit 3', `rm -f "${marker}"`] });
+      assert.equal(failed.exitCode, 3);
+      assert.ok(existsSync(marker), 'a command after the failing one still ran');
+      spawnSync('rm', ['-f', marker]);
     },
   },
 ];

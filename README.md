@@ -10,6 +10,7 @@ A VS Code extension (Linux and macOS) that approximates Orca's sidebar: several 
 - **Create** a worktree from the `+` button on a project (branch name, then base ref) and **remove** linked worktrees from their context menu. Both go through the built-in Git extension, so `git.worktreeIncludeFiles`, `git.worktreeSymlinkFolders` and `runOn: worktreeCreated` tasks apply; the Git extension must be enabled. Removing a dirty worktree shows the Git extension's own Force Delete prompt; agent terminals in a removed worktree are not closed. The remove prompt can also delete the worktree's local branch (see `worktreeAgents.deleteBranchOnRemove`): git's safe `branch -d` runs first, a branch with unmerged commits is deleted only after a second confirmation (a squash-merged branch looks unmerged to git), and the default branch is always kept.
 - Agent rows carry the agent's logo (Claude Code, OpenCode). Project, worktree and agent icons are colored from the theme. The label turns **green with a `●` badge while the agent is working** and gray while it is idle.
 - **Show Changes** (the diff button on a worktree row) opens a panel beside the editor with the files that worktree changed: status, `+added −removed` per file and in total. Click a file to diff it against HEAD. The panel follows the selected worktree.
+- **Setup and teardown scripts** per project (see below).
 - Per project or worktree: open a terminal there, open in a new window, copy the path, reveal in the file manager.
 
 ## Requirements
@@ -27,6 +28,29 @@ A VS Code extension (Linux and macOS) that approximates Orca's sidebar: several 
 ## Trying it by hand
 
 `bash scripts/make-fixture.sh` creates `.fixtures/demo/{main,wt-a,wt-b}`; the launch configuration "Run Extension (demo fixture)" opens `main` in a new window.
+
+## Setup and teardown scripts
+
+Commands to run after a worktree is created (install dependencies, copy `.env`) and before it is removed (stop containers, drop a database). They live in one file on your machine, never in a project, so a repository cannot ship commands for the extension to run:
+
+- `$XDG_CONFIG_HOME/worktree-agents/scripts.json` when `XDG_CONFIG_HOME` is an absolute path, else `~/.config/worktree-agents/scripts.json` (Linux and macOS).
+- Run **Worktree Agents: Edit Setup/Teardown Scripts** (Command Palette or the view's `...` menu) to open it; it is created from a template when missing. The file is validated against a schema while you edit and re-read on every create or remove.
+
+```json
+{
+  "default": { "setup": [], "teardown": [] },
+  "projects": {
+    "~/code/my-repo": {
+      "setup": ["cp \"$PRIMARY_PATH/.env\" .env", "npm ci"],
+      "teardown": ["docker compose down -v"]
+    }
+  }
+}
+```
+
+- `projects` is keyed by the path of the project's primary checkout (`~/` and symlinks are resolved). A phase set for a project replaces the `default` one; `[]` switches it off for that project.
+- Commands run in order in the worktree folder, in a visible terminal-backed VS Code task (no `tasks.json` needed), with `WORKTREE_PATH`, `PRIMARY_PATH` and `BRANCH` (not set for a detached worktree) in the environment. The first failing command stops the rest.
+- **Setup** starts as soon as the worktree is created and does not block the view; a failure shows a warning. **Teardown** runs before removal and the removal waits for it. If it fails, or the file is invalid, nothing is removed until you choose **Remove Anyway**. The built-in Git extension's `runOn: worktreeCreated` tasks keep working alongside.
 
 ## Agent detection
 
