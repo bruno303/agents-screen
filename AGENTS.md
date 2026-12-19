@@ -30,15 +30,18 @@ Follow `AddProject` when adding a feature: `src/domain/worktree.ts` -> `src/appl
 
 ## Environment
 
+Node 24 (the version CI uses).
+
 ```bash
-source ~/.nvm/nvm.sh && nvm use 24.22.0   # the default node on PATH is not supported
-npm ci && npm run ci                       # lint, typecheck, build and test
-npm run package                            # builds the .vsix
-bash scripts/make-fixture.sh               # demo repo with two worktrees in .fixtures/ (launch config "Run Extension (demo fixture)")
-npm run build:e2e                          # compiles the E2E launcher and suite into dist-e2e/
-npm run test:e2e                           # builds, then runs the smoke test in a real VS Code (needs a display; CI uses xvfb-run)
+npm ci && npm run ci            # lint, typecheck, build and test
+npm run package                 # builds the .vsix
+bash scripts/make-fixture.sh    # demo repo with two worktrees in .fixtures/ (launch config "Run Extension (demo fixture)")
+npm run build:e2e               # compiles the E2E launcher and suite into dist-e2e/
+npm run test:e2e                # builds, then runs the E2E suite in a real VS Code (needs a display; headless Linux: xvfb-run -a npm run test:e2e)
 ```
 
-There is no VS Code, Xvfb or sudo on the dev host, so the extension host cannot be run there; `test/bundle.test.ts` loads the built bundle against a stubbed `vscode` instead.
+## Tests
 
-Honest limits: the E2E (`test/e2e/`) cannot run on the dev host and is only compiled there; its proof is the CI `e2e` job (Linux and macOS, VS Code 1.141.0 and stable) or `npm run test:e2e` on a machine with VS Code. The E2E reaches the extension through `TestApi`, exported only under `ExtensionMode.Test`. macOS `ps`/`lsof` parsing is proven from fixtures and the macOS CI job, not on this host.
+- `npm test` runs without VS Code: `test/bundle.test.ts` loads the built bundle against a stubbed `vscode`.
+- The E2E (`test/e2e/`) runs in a real VS Code, downloaded on first run, and reaches the extension through `TestApi`, exported only under `ExtensionMode.Test`. CI runs it on Linux and macOS with VS Code 1.141.0 and stable. Anything that depends on VS Code's own behaviour (tasks, the Git extension, terminals) needs an E2E case; a stub proves nothing about it.
+- macOS `ps`/`lsof` parsing is covered by fixtures and the macOS CI job.
