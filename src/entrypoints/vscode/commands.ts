@@ -1,14 +1,18 @@
 import * as vscode from 'vscode';
 import { NotAGitRepositoryError } from '../../application/errors';
-import type { GitGateway, Logger, RepoRefs } from '../../application/ports';
+import type { GitGateway, Logger, RepoRefs, ScriptConfigSource, Settings } from '../../application/ports';
 import type { AddProject } from '../../application/useCases/addProject';
 import type { CreateWorktree } from '../../application/useCases/createWorktree';
 import type { FocusAgentTerminal } from '../../application/useCases/focusAgentTerminal';
 import type { OpenWorktreeTerminal } from '../../application/useCases/openWorktreeTerminal';
 import type { RemoveProject } from '../../application/useCases/removeProject';
+import type { DeleteBranch } from '../../application/useCases/deleteBranch';
 import type { RemoveWorktree } from '../../application/useCases/removeWorktree';
+import type { RunWorktreeScripts, ScriptsOutcome } from '../../application/useCases/runWorktreeScripts';
+import { SCRIPT_CONFIG_TEMPLATE } from '../../domain/scriptConfig';
 import { worktreeLabel } from '../../domain/worktree';
 import type { ProjectNode } from '../../domain/sidebarModel';
+import { removeWorktreeFlow, type RemovalUi } from './removalFlow';
 import type { TreeNode } from './treeNodes';
 
 export interface CommandDeps {
@@ -18,6 +22,10 @@ export interface CommandDeps {
   focusAgentTerminal: FocusAgentTerminal;
   createWorktree: CreateWorktree;
   removeWorktree: RemoveWorktree;
+  deleteBranch: DeleteBranch;
+  scripts: RunWorktreeScripts;
+  scriptConfig: ScriptConfigSource;
+  settings: Pick<Settings, 'deleteBranchOnRemove'>;
   git: Pick<GitGateway, 'listRefs' | 'validateBranchName'>;
   refreshWorktrees: () => Promise<void>;
   // Finds a worktree row in the refreshed tree and selects it.
@@ -62,6 +70,34 @@ function pathOf(node: TreeNode | undefined): string | undefined {
 
 export function registerCommands(deps: CommandDeps): vscode.Disposable[] {
   const { logger } = deps;
+
+  const reportScripts = (title: string, branch: string, outcome: ScriptsOutcome): void => {
+    switch (outcome.status) {
+      case 'none':
+        return;
+      case 'ok':
+        vscode.window.setStatusBarMessage(`${title} finished for ${branch}.`, 5000);
+        return;
+      case 'failed':
+        void offerEditScripts(`${title} for ${branch} failed: ${outcome.reason}.`);
+        return;
+      case 'invalidConfig':
+        void offerEditScripts(`${title} for ${branch} did not run. ${outcome.message}`);
+        return;
+    }
+  };
+
+  const removalUi: RemovalUi = {
+    confirm: ({ message, detail, buttons }) => Promise.resolve(vscode.window.showWarningMessage(message, { modal: true, detail }, ...buttons)),
+    info: (message) => { void vscode.window.showInformationMessage(message); },
+    warn: (message) => { void vscode.window.showWarningMessage(message); },
+    editScripts: async () => { await vscode.commands.executeCommand('worktreeAgents.editScripts'); },
+  };
+
+  const offerEditScripts = async (message: string): Promise<void> => {
+    const action = await vscode.window.showWarningMessage(message, 'Edit Scripts');
+    if (action === 'Edit Scripts') await vscode.commands.executeCommand('worktreeAgents.editScripts');
+  };
 
   // Wraps every handler so a failure is shown and logged, never thrown into VS Code.
   const guarded = <A extends unknown[]>(fn: (...args: A) => Promise<void> | void) =>
@@ -159,6 +195,8 @@ export function registerCommands(deps: CommandDeps): vscode.Disposable[] {
         { location: vscode.ProgressLocation.Notification, title: `Creating worktree ${branch.trim()}…` },
         () => deps.createWorktree.execute({ repoPath, branch: branch.trim(), base: base.label }),
       );
+      // Not awaited: the scripts can run for minutes and the worktree is already usable.
+      void deps.scripts.execute({ phase: 'setup', repoPath, worktreePath: created, branch: branch.trim() }).then((outcome) => reportScripts('Setup', branch.trim(), outcome));
       await deps.refreshWorktrees();
       const createdNode = await deps.revealWorktree(created);
 
@@ -173,16 +211,15 @@ export function registerCommands(deps: CommandDeps): vscode.Disposable[] {
         void vscode.window.showInformationMessage('Select a linked worktree in the Worktree Agents view.');
         return;
       }
-      const { worktree, agents } = node.worktree;
-      const detail = [
-        worktree.path,
-        agents.length > 0 ? `${agents.length} agent terminal(s) in this worktree will not be closed.` : '',
-      ].filter((line) => line !== '').join('\n');
-      const choice = await vscode.window.showWarningMessage(`Remove worktree ${worktreeLabel(worktree)}?`, { modal: true, detail }, 'Remove');
-      if (choice !== 'Remove') return;
+      await removeWorktreeFlow(
+        { ...deps, ui: removalUi, logger },
+        { repoPath: node.project.project.path, worktree: node.worktree.worktree, agentCount: node.worktree.agents.length },
+      );
+    })),
 
-      await deps.removeWorktree.execute({ repoPath: node.project.project.path, worktree, label: worktreeLabel(worktree) });
-      await deps.refreshWorktrees();
+    vscode.commands.registerCommand('worktreeAgents.editScripts', guarded(async () => {
+      const path = await deps.scriptConfig.ensureExists(SCRIPT_CONFIG_TEMPLATE);
+      await vscode.window.showTextDocument(vscode.Uri.file(path));
     })),
 
     vscode.commands.registerCommand('worktreeAgents.refresh', guarded(() => deps.refresh())),

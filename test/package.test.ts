@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_AGENTS } from '../src/domain/agents';
-import { AGENTS_SETTING, CONFIG_SECTION, POLL_INTERVAL_SETTING, TERMINAL_LOCATION_SETTING } from '../src/infrastructure/vscode/settingKeys';
+import { AGENTS_SETTING, CONFIG_SECTION, DEFAULT_DELETE_BRANCH_POLICY, DELETE_BRANCH_SETTING, POLL_INTERVAL_SETTING, TERMINAL_LOCATION_SETTING } from '../src/infrastructure/vscode/settingKeys';
 
 /**
  * `vsce` ships every file that .vscodeignore does not exclude, so adding a dev
@@ -22,6 +22,7 @@ const EXPECTED_FILES = [
   'media/icon.png',
   'media/worktree-agents.svg',
   'package.json',
+  'schemas/scripts.schema.json',
 ].sort();
 
 interface Manifest {
@@ -39,6 +40,7 @@ interface Manifest {
     commands: { command: string; category?: string }[];
     menus: Record<string, { command: string; when?: string }[]>;
     viewsWelcome: { contents: string; when?: string }[];
+    jsonValidation: { fileMatch: string; url: string }[];
     configuration: { properties: Record<string, { default?: unknown; minimum?: number }> };
   };
 }
@@ -105,6 +107,20 @@ describe('manifest invariants', () => {
   it('keeps the E2E tooling out of the published package', () => {
     expect(manifest.devDependencies['@vscode/test-electron']).toBeTruthy();
     expect(publishedFiles().filter((file) => file.startsWith('dist-e2e/') || file.startsWith('test/'))).toEqual([]);
+  });
+
+  it('validates the scripts file against the shipped schema', () => {
+    const [validation] = manifest.contributes.jsonValidation;
+    expect(validation?.fileMatch).toBe('**/worktree-agents/scripts.json');
+    expect(existsSync(resolve(process.cwd(), validation?.url ?? ''))).toBe(true);
+    expect(publishedFiles()).toContain('schemas/scripts.schema.json');
+  });
+
+  it('offers the scripts editor in the palette and as a button in the view title', () => {
+    expect(manifest.contributes.commands.map((c) => c.command)).toContain('worktreeAgents.editScripts');
+    const entry = manifest.contributes.menus['view/title'].find((i) => i.command === 'worktreeAgents.editScripts');
+    expect((entry as { group?: string }).group).toMatch(/^navigation/);
+    expect(manifest.contributes.menus.commandPalette).not.toContainEqual({ command: 'worktreeAgents.editScripts', when: 'false' });
   });
 
   it('has the standard scripts', () => {
@@ -197,8 +213,12 @@ describe('contributions agree with the code', () => {
 
   it('declares exactly the settings the code reads', () => {
     expect(Object.keys(manifest.contributes.configuration.properties).sort()).toEqual(
-      [TERMINAL_LOCATION_SETTING, AGENTS_SETTING, POLL_INTERVAL_SETTING].sort(),
+      [TERMINAL_LOCATION_SETTING, AGENTS_SETTING, POLL_INTERVAL_SETTING, DELETE_BRANCH_SETTING].sort(),
     );
+  });
+
+  it('defaults deleteBranchOnRemove to the code default', () => {
+    expect(manifest.contributes.configuration.properties[DELETE_BRANCH_SETTING].default).toBe(DEFAULT_DELETE_BRANCH_POLICY);
   });
 
   it('defaults worktreeAgents.agents to DEFAULT_AGENTS', () => {

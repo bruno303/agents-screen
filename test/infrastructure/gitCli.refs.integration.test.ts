@@ -32,11 +32,30 @@ describe('GitCliGateway.listRefs', () => {
     expect(refs.defaultRef).toBe('main');
   });
 
-  it('has no defaultRef when neither main nor master exists', async () => {
+  it('has no defaultRef when no conventional or configured name exists', async () => {
     const f = track(createPrimaryWithLinked());
-    mustGit(['branch', '-m', 'main', 'trunk'], f.main);
+    mustGit(['branch', '-m', 'main', 'release'], f.main);
     const refs = await gateway().listRefs(f.main);
     expect(refs.defaultRef).toBeUndefined();
+  });
+
+  it('knows a trunk branch, so the default is not left unprotected', async () => {
+    const f = track(createPrimaryWithLinked());
+    mustGit(['branch', '-m', 'main', 'trunk'], f.main);
+    expect((await gateway().listRefs(f.main)).defaultRef).toBe('trunk');
+  });
+
+  it('follows init.defaultBranch for a name nobody could guess', async () => {
+    const f = track(createPrimaryWithLinked());
+    mustGit(['branch', '-m', 'main', 'release'], f.main);
+    mustGit(['config', 'init.defaultBranch', 'release'], f.main);
+    expect((await gateway().listRefs(f.main)).defaultRef).toBe('release');
+  });
+
+  it('ignores an init.defaultBranch that matches no branch', async () => {
+    const f = track(createPrimaryWithLinked());
+    mustGit(['config', 'init.defaultBranch', 'nothing-here'], f.main);
+    expect((await gateway().listRefs(f.main)).defaultRef).toBe('main');
   });
 
   it('uses origin/HEAD when it resolves and skips the HEAD ref itself', async () => {
@@ -77,5 +96,44 @@ describe('GitCliGateway.validateBranchName', () => {
   it('rejects an existing local branch', async () => {
     const f = track(createPrimaryWithLinked());
     expect(await gateway().validateBranchName(f.main, 'feature')).toBe('Branch already exists');
+  });
+});
+
+describe('GitCliGateway.deleteBranch', () => {
+  const branches = (f: Fixture): string[] => mustGit(['branch', '--format=%(refname:short)'], f.main).split('\n').filter(Boolean).sort();
+
+  it('deletes a merged branch once its worktree is gone', async () => {
+    const f = track(createPrimaryWithLinked());
+    mustGit(['worktree', 'remove', f.worktree], f.main);
+    expect(await gateway().deleteBranch(f.main, 'feature', { force: false })).toEqual({ status: 'deleted' });
+    expect(branches(f)).toEqual(['main']);
+  });
+
+  it('refuses an unmerged branch and deletes it only when forced', async () => {
+    const f = track(createPrimaryWithLinked());
+    mustGit(['-c', 'user.email=t@e.x', '-c', 'user.name=T', 'commit', '-q', '--allow-empty', '-m', 'work'], f.worktree);
+    mustGit(['worktree', 'remove', f.worktree], f.main);
+    expect(await gateway().deleteBranch(f.main, 'feature', { force: false })).toEqual({ status: 'notMerged' });
+    expect(branches(f)).toEqual(['feature', 'main']);
+    expect(await gateway().deleteBranch(f.main, 'feature', { force: true })).toEqual({ status: 'deleted' });
+    expect(branches(f)).toEqual(['main']);
+  });
+
+  it('reports a branch that is still checked out in a worktree as a failure', async () => {
+    const f = track(createPrimaryWithLinked());
+    const result = await gateway().deleteBranch(f.main, 'feature', { force: true });
+    expect(result.status).toBe('failed');
+    expect(branches(f)).toEqual(['feature', 'main']);
+  });
+
+  it('reports a missing branch as a failure', async () => {
+    const f = track(createPrimaryWithLinked());
+    expect((await gateway().deleteBranch(f.main, 'nope', { force: false })).status).toBe('failed');
+  });
+
+  it('does not read a dashed name as an option', async () => {
+    const f = track(createPrimaryWithLinked());
+    expect((await gateway().deleteBranch(f.main, '-D', { force: false })).status).toBe('failed');
+    expect(branches(f)).toEqual(['feature', 'main']);
   });
 });

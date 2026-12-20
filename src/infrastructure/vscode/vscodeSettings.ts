@@ -1,8 +1,8 @@
 import * as vscode from 'vscode';
-import type { Disposable, Logger, Settings, TerminalLocation } from '../../application/ports';
+import type { DeleteBranchPolicy, Disposable, Logger, Settings, TerminalLocation } from '../../application/ports';
 import { parseAgentDefinitions, type AgentDefinition } from '../../domain/agents';
 import {
-  AGENTS_KEY, AGENTS_SETTING, CONFIG_SECTION, DEFAULT_POLL_INTERVAL_MS, DEFAULT_TERMINAL_LOCATION, MIN_POLL_INTERVAL_MS,
+  AGENTS_KEY, AGENTS_SETTING, CONFIG_SECTION, DEFAULT_DELETE_BRANCH_POLICY, DELETE_BRANCH_KEY, DEFAULT_POLL_INTERVAL_MS, DEFAULT_TERMINAL_LOCATION, MIN_POLL_INTERVAL_MS,
   POLL_INTERVAL_KEY, POLL_INTERVAL_SETTING, TERMINAL_LOCATION_KEY, TERMINAL_LOCATION_SETTING,
 } from './settingKeys';
 
@@ -26,6 +26,11 @@ export class VscodeSettings implements Settings {
       this.logger?.warn(error);
     }
     return agents;
+  }
+
+  deleteBranchOnRemove(): DeleteBranchPolicy {
+    const value = vscode.workspace.getConfiguration(CONFIG_SECTION).get<unknown>(DELETE_BRANCH_KEY);
+    return value === 'ask' || value === 'always' || value === 'never' ? value : DEFAULT_DELETE_BRANCH_POLICY;
   }
 
   pollIntervalMs(): number {

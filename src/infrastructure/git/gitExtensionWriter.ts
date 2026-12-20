@@ -25,11 +25,11 @@ export class GitExtensionWorktreeWriter implements WorktreeWriter {
     }
   }
 
-  async remove(repoPath: string, worktreePath: string, label: string): Promise<void> {
+  async remove(repoPath: string, worktreePath: string, label: string, force: boolean): Promise<void> {
     const repository = await this.repositoryFor(repoPath);
     try {
-      // No `force`: the built-in "Force Delete" prompt handles a dirty worktree.
-      await repository.deleteWorktree(worktreePath, { label });
+      // Unforced, the built-in "Force Delete" prompt stays as the net for a change made after our own check.
+      await repository.deleteWorktree(worktreePath, force ? { label, force } : { label });
     } catch (e) {
       throw translate(e);
     }

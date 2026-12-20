@@ -1,7 +1,7 @@
 import { readFile, realpath as fsRealpath, stat } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
 import { GitCommandError, NotAGitRepositoryError } from '../../application/errors';
-import type { GitGateway, RepoRefs, WorktreeContents } from '../../application/ports';
+import type { BranchDeletion, GitGateway, RepoRefs, WorktreeContents } from '../../application/ports';
 import { parseNumstat, parseStatusPorcelain, type ChangedFile, type LineStats } from '../../domain/changes';
 import { parseWorktreePorcelain, toWorktrees, type Worktree } from '../../domain/worktree';
 import { runFile, type RunFile, type RunResult } from '../exec/runFile';
@@ -101,6 +101,21 @@ export class GitCliGateway implements GitGateway, WorktreeContents {
     return undefined;
   }
 
+  async deleteBranch(repoPath: string, branch: string, options: { force: boolean }): Promise<BranchDeletion> {
+    // `--` keeps a branch name from being read as an option.
+    const result = await this.git(repoPath, ['branch', options.force ? '-D' : '-d', '--', branch]);
+    if (result.code === 0) return { status: 'deleted' };
+    if (/not fully merged/i.test(result.stderr)) return { status: 'notMerged' };
+    return { status: 'failed', message: result.stderr.trim() || `git branch exited with ${result.code}` };
+  }
+
+  async hasChanges(worktreePath: string): Promise<boolean> {
+    // Explicit, because status.showUntrackedFiles=no hides files that `git worktree remove` still refuses to delete.
+    const result = await this.git(worktreePath, ['status', '--porcelain', '--untracked-files=normal'], LISTING_MAX_BUFFER);
+    if (result.code !== 0) throw this.failure('git status', result);
+    return result.stdout.trim() !== '';
+  }
+
   async changes(worktreePath: string): Promise<ChangedFile[]> {
     const [status, numstat] = await Promise.all([
       this.git(worktreePath, ['status', '--porcelain=v1', '-z', '--untracked-files=all'], LISTING_MAX_BUFFER),
@@ -132,7 +147,10 @@ export class GitCliGateway implements GitGateway, WorktreeContents {
     const head = await this.git(repoPath, ['symbolic-ref', '--quiet', '--short', 'refs/remotes/origin/HEAD']);
     const resolved = head.code === 0 ? head.stdout.trim() : '';
     if (resolved !== '') return resolved;
-    return ['origin/main', 'origin/master'].find((r) => remote.includes(r)) ?? ['main', 'master'].find((b) => local.includes(b));
+    const configured = await this.git(repoPath, ['config', '--get', 'init.defaultBranch']);
+    // Names that only make sense without a remote HEAD to ask; a configured name leads because the user chose it.
+    const names = [configured.code === 0 ? configured.stdout.trim() : '', 'main', 'master', 'trunk'].filter((n) => n !== '');
+    return names.map((n) => `origin/${n}`).find((r) => remote.includes(r)) ?? names.find((b) => local.includes(b));
   }
 
   private git(repoPath: string, args: string[], maxBuffer?: number): Promise<RunResult> {

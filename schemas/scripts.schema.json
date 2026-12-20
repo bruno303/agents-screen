@@ -1,0 +1,37 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Worktree Agents setup and teardown scripts",
+  "description": "Commands run after a worktree is created (setup) and before it is removed (teardown). Each command runs in the worktree folder with WORKTREE_PATH, PRIMARY_PATH and BRANCH set, and a failing command stops the rest.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "$schema": { "type": "string" },
+    "default": {
+      "$ref": "#/definitions/scriptSet",
+      "description": "Used for every project that does not define the phase itself."
+    },
+    "projects": {
+      "type": "object",
+      "description": "Keyed by the path of the project's primary checkout (a leading ~/ is allowed). A phase defined here replaces the default one; an empty list switches it off for that project.",
+      "additionalProperties": { "$ref": "#/definitions/scriptSet" }
+    }
+  },
+  "definitions": {
+    "scriptSet": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "setup": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "description": "Run after the worktree is created, without blocking the view."
+        },
+        "teardown": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "description": "Run before the worktree is removed; if it fails you are asked whether to remove anyway."
+        }
+      }
+    }
+  }
+}

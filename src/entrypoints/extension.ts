@@ -6,11 +6,15 @@ import { OpenWorktreeTerminal } from '../application/useCases/openWorktreeTermin
 import { InspectWorktree } from '../application/useCases/inspectWorktree';
 import { DetectAgentTerminals } from '../application/useCases/detectAgentTerminals';
 import { FocusAgentTerminal } from '../application/useCases/focusAgentTerminal';
+import { DeleteBranch } from '../application/useCases/deleteBranch';
 import { CreateWorktree } from '../application/useCases/createWorktree';
+import { RunWorktreeScripts } from '../application/useCases/runWorktreeScripts';
 import { RemoveProject } from '../application/useCases/removeProject';
-import { RemoveWorktree } from '../application/useCases/removeWorktree';
+import { RemoveWorktree, type RemoveWorktreeResult } from '../application/useCases/removeWorktree';
+import type { ScriptRun } from '../application/ports';
 import type { SidebarModel } from '../domain/sidebarModel';
 import { worktreeLabel } from '../domain/worktree';
+import { FileScriptConfigSource, scriptConfigPath } from '../infrastructure/fs/fileScriptConfigSource';
 import { NodePathResolver } from '../infrastructure/fs/nodePathResolver';
 import { runFile } from '../infrastructure/exec/runFile';
 import { GitCliGateway } from '../infrastructure/git/gitCli';
@@ -18,6 +22,7 @@ import { GitExtensionWorktreeWriter } from '../infrastructure/git/gitExtensionWr
 import { tryGetGitApi, vscodeGitPath } from '../infrastructure/vscode/gitExtension';
 import { GlobalStateProjectStore } from '../infrastructure/vscode/globalStateProjectStore';
 import { OutputLogger } from '../infrastructure/vscode/outputLogger';
+import { TaskScriptRunner } from '../infrastructure/vscode/taskScriptRunner';
 import { VscodeSettings } from '../infrastructure/vscode/vscodeSettings';
 import { VscodeTerminals } from '../infrastructure/vscode/vscodeTerminals';
 import { WorkspaceFolders } from '../infrastructure/vscode/workspaceFolders';
@@ -41,7 +46,8 @@ export interface TestApi {
   model(): SidebarModel;
   worktreeNode(path: string): TreeNode | undefined;
   createWorktree(repoPath: string, branch: string, base: string): Promise<string>;
-  removeWorktree(repoPath: string, worktreePath: string): Promise<void>;
+  removeWorktree(repoPath: string, worktreePath: string, options?: { deleteBranch?: boolean; force?: boolean }): Promise<RemoveWorktreeResult>;
+  runScript(request: { cwd: string; env: Record<string, string>; commands: string[] }): Promise<ScriptRun>;
 }
 
 class EmptyProjectsProvider implements vscode.TreeDataProvider<never> {
@@ -111,7 +117,11 @@ export function activate(context: vscode.ExtensionContext): TestApi | undefined 
 
   const writer = new GitExtensionWorktreeWriter(tryGetGitApi, vscode.Uri.file);
   const createWorktree = new CreateWorktree({ git, writer });
-  const removeWorktree = new RemoveWorktree({ writer });
+  const deleteBranch = new DeleteBranch({ git });
+  const scriptConfig = new FileScriptConfigSource(scriptConfigPath(process.env, homedir()));
+  const scriptRunner = new TaskScriptRunner();
+  const scripts = new RunWorktreeScripts({ config: scriptConfig, runner: scriptRunner, paths, home: homedir(), logger });
+  const removeWorktree = new RemoveWorktree({ writer, git, deleteBranch, scripts });
 
   const commands = registerCommands({
     addProject: new AddProject({ git, store, paths }),
@@ -120,6 +130,10 @@ export function activate(context: vscode.ExtensionContext): TestApi | undefined 
     focusAgentTerminal: new FocusAgentTerminal({ terminals }),
     createWorktree,
     removeWorktree,
+    deleteBranch,
+    scripts,
+    scriptConfig,
+    settings,
     git,
     refreshWorktrees: () => service.refreshWorktrees(),
     revealWorktree: async (path) => {
@@ -146,12 +160,14 @@ export function activate(context: vscode.ExtensionContext): TestApi | undefined 
     model: () => service.current(),
     worktreeNode: (path) => provider.findWorktree(path),
     createWorktree: (repoPath, branch, base) => createWorktree.execute({ repoPath, branch, base }),
-    removeWorktree: async (repoPath, worktreePath) => {
+    runScript: (request) => scriptRunner.run({ title: 'E2E script', ...request }),
+    removeWorktree: async (repoPath, worktreePath, { deleteBranch = false, force = false } = {}) => {
       await service.refreshWorktrees();
       const node = provider.findWorktree(worktreePath);
       if (node?.kind !== 'worktree') throw new Error(`No worktree at ${worktreePath}`);
-      await removeWorktree.execute({ repoPath, worktree: node.worktree.worktree, label: worktreeLabel(node.worktree.worktree) });
+      const result = await removeWorktree.execute({ repoPath, worktree: node.worktree.worktree, label: worktreeLabel(node.worktree.worktree), deleteBranch, force });
       await service.refreshWorktrees();
+      return result;
     },
   };
 }

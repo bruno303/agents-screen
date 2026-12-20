@@ -1,7 +1,7 @@
 import { NotAGitRepositoryError } from '../../src/application/errors';
 import type {
-  CpuTimeReader, CwdResolver, Disposable, GitGateway, Logger, PathResolver, ProcessSnapshotProvider, ProjectStore, Settings, TerminalGateway,
-  TerminalLocation, TerminalOpener, TerminalSnapshot, WorkspaceFolders, RepoRefs, WorktreeWriter,
+  BranchDeletion, CpuTimeReader, DeleteBranchPolicy, CwdResolver, Disposable, GitGateway, Logger, PathResolver, ProcessSnapshotProvider, ProjectStore, Settings, TerminalGateway,
+  TerminalLocation, TerminalOpener, TerminalSnapshot, WorkspaceFolders, RepoRefs, ScriptConfigSource, ScriptRun, ScriptRunner, WorktreeWriter,
 } from '../../src/application/ports';
 import { DEFAULT_AGENTS, type AgentDefinition } from '../../src/domain/agents';
 import type { ProcessInfo } from '../../src/domain/processes';
@@ -26,6 +26,22 @@ export class FakeGit implements GitGateway {
   invalidNames = new Map<string, string>();
   validated: string[] = [];
   async listRefs(_repoPath: string): Promise<RepoRefs> { return this.refs; }
+  // branch -> result per attempt; absent means `deleted`.
+  branchResults = new Map<string, BranchDeletion>();
+  deletedBranches: { repoPath: string; branch: string; force: boolean }[] = [];
+  async deleteBranch(repoPath: string, branch: string, options: { force: boolean }): Promise<BranchDeletion> {
+    this.deletedBranches.push({ repoPath, branch, force: options.force });
+    const result = this.branchResults.get(branch) ?? { status: 'deleted' as const };
+    // A forced attempt succeeds, as in git.
+    return options.force && result.status === 'notMerged' ? { status: 'deleted' } : result;
+  }
+  // Worktree paths with uncommitted changes; `statusFailure` makes the check itself fail.
+  dirty = new Set<string>();
+  statusFailure: Error | undefined;
+  async hasChanges(worktreePath: string): Promise<boolean> {
+    if (this.statusFailure) throw this.statusFailure;
+    return this.dirty.has(worktreePath);
+  }
   async validateBranchName(_repoPath: string, name: string): Promise<string | undefined> {
     this.validated.push(name);
     return this.invalidNames.get(name);
@@ -60,16 +76,16 @@ export class FakeGit implements GitGateway {
 
 export class FakeWriter implements WorktreeWriter {
   created: { repoPath: string; branch: string; base: string }[] = [];
-  removed: { repoPath: string; worktreePath: string; label: string }[] = [];
+  removed: { repoPath: string; worktreePath: string; label: string; force: boolean }[] = [];
   error: Error | undefined;
   async create(repoPath: string, request: { branch: string; base: string }): Promise<string> {
     if (this.error) throw this.error;
     this.created.push({ repoPath, ...request });
     return `${repoPath}.worktrees/${request.branch.replaceAll('/', '-')}`;
   }
-  async remove(repoPath: string, worktreePath: string, label: string): Promise<void> {
+  async remove(repoPath: string, worktreePath: string, label: string, force: boolean): Promise<void> {
     if (this.error) throw this.error;
-    this.removed.push({ repoPath, worktreePath, label });
+    this.removed.push({ repoPath, worktreePath, label, force });
   }
 }
 
@@ -99,9 +115,11 @@ export class FakeSettings extends Emitter implements Settings {
   location: TerminalLocation = 'panel';
   agentDefs: AgentDefinition[] = DEFAULT_AGENTS.map((a) => ({ ...a }));
   pollMs = 3000;
+  deletePolicy: DeleteBranchPolicy = 'ask';
   terminalLocation(): TerminalLocation { return this.location; }
   agents(): AgentDefinition[] { return this.agentDefs; }
   pollIntervalMs(): number { return this.pollMs; }
+  deleteBranchOnRemove(): DeleteBranchPolicy { return this.deletePolicy; }
 }
 
 export class FakeProcessSnapshot implements ProcessSnapshotProvider {
@@ -149,4 +167,29 @@ export class MemoryLogger implements Logger {
   info(m: string): void { this.infos.push(m); }
   warn(m: string): void { this.warns.push(m); }
   error(m: string): void { this.errors.push(m); }
+}
+
+export class FakeScriptConfig implements ScriptConfigSource {
+  constructor(public text: string | undefined = undefined, public readError: Error | undefined = undefined) {}
+  created: string[] = [];
+  location(): string { return '/cfg/scripts.json'; }
+  async readText(): Promise<string | undefined> {
+    if (this.readError) throw this.readError;
+    return this.text;
+  }
+  async ensureExists(template: string): Promise<string> {
+    this.created.push(template);
+    return this.location();
+  }
+}
+
+export class FakeScriptRunner implements ScriptRunner {
+  runs: Parameters<ScriptRunner['run']>[0][] = [];
+  result: ScriptRun = { exitCode: 0 };
+  error: Error | undefined;
+  async run(request: Parameters<ScriptRunner['run']>[0]): Promise<ScriptRun> {
+    this.runs.push(request);
+    if (this.error) throw this.error;
+    return this.result;
+  }
 }
