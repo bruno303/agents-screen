@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DeleteBranch } from '../../src/application/useCases/deleteBranch';
 import { RunWorktreeScripts } from '../../src/application/useCases/runWorktreeScripts';
-import { MissingWorktreeError, RemoveWorktree, TeardownFailedError, WorktreeNotRemovableError } from '../../src/application/useCases/removeWorktree';
+import { DirtyWorktreeError, MissingWorktreeError, RemoveWorktree, TeardownFailedError, WorktreeNotRemovableError } from '../../src/application/useCases/removeWorktree';
 import { FakePaths, FakeScriptConfig, FakeScriptRunner, FakeGit, FakeWriter, MemoryLogger, wt } from '../helpers/fakes';
 
 function setup() {
@@ -11,14 +11,14 @@ function setup() {
   const config = new FakeScriptConfig();
   const runner = new FakeScriptRunner();
   const scripts = new RunWorktreeScripts({ config, runner, paths: new FakePaths(), home: '/home/me', logger: new MemoryLogger() });
-  return { writer, git, config, runner, useCase: new RemoveWorktree({ writer, deleteBranch: new DeleteBranch({ git }), scripts }) };
+  return { writer, git, config, runner, useCase: new RemoveWorktree({ writer, git, deleteBranch: new DeleteBranch({ git }), scripts }) };
 }
 
 describe('RemoveWorktree', () => {
   it('removes a linked worktree through the writer with the label and keeps the branch by default', async () => {
     const { writer, git, useCase } = setup();
     const result = await useCase.execute({ repoPath: '/p/app', worktree: wt('/p/wt', { branch: 'feat' }), label: 'feat' });
-    expect(writer.removed).toEqual([{ repoPath: '/p/app', worktreePath: '/p/wt', label: 'feat' }]);
+    expect(writer.removed).toEqual([{ repoPath: '/p/app', worktreePath: '/p/wt', label: 'feat', force: false }]);
     expect(result).toEqual({});
     expect(git.deletedBranches).toEqual([]);
   });
@@ -149,5 +149,41 @@ describe('DeleteBranch', () => {
     git.listRefs = async () => { throw new Error('no repo'); };
     expect(await new DeleteBranch({ git }).execute({ repoPath: '/p/app', branch: 'feat', force: false }))
       .toEqual({ branch: 'feat', status: 'failed', message: 'no repo' });
+  });
+
+  describe('uncommitted changes', () => {
+    const request = { repoPath: '/p/app', worktree: wt('/p/wt', { branch: 'feat' }), label: 'feat' };
+    const teardown = (config: { text: string | undefined }) => { config.text = JSON.stringify({ default: { teardown: ['echo bye'] } }); };
+
+    it('stops before the teardown and before the writer', async () => {
+      const { writer, git, config, runner, useCase } = setup();
+      teardown(config);
+      git.dirty.add('/p/wt');
+      await expect(useCase.execute(request)).rejects.toBeInstanceOf(DirtyWorktreeError);
+      expect(runner.runs).toEqual([]);
+      expect(writer.removed).toEqual([]);
+    });
+
+    it('goes ahead, teardown included, once the caller forces it', async () => {
+      const { writer, git, config, runner, useCase } = setup();
+      teardown(config);
+      git.dirty.add('/p/wt');
+      await useCase.execute({ ...request, force: true });
+      expect(runner.runs).toHaveLength(1);
+      expect(writer.removed).toEqual([{ repoPath: '/p/app', worktreePath: '/p/wt', label: 'feat', force: true }]);
+    });
+
+    it('does not force a clean worktree', async () => {
+      const { writer, useCase } = setup();
+      await useCase.execute(request);
+      expect(writer.removed[0]?.force).toBe(false);
+    });
+
+    it('carries on when git cannot tell, leaving the question to the Git extension', async () => {
+      const { writer, git, useCase } = setup();
+      git.statusFailure = new Error('status failed');
+      await useCase.execute(request);
+      expect(writer.removed).toHaveLength(1);
+    });
   });
 });

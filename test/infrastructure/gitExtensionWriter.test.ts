@@ -71,11 +71,17 @@ describe('GitExtensionWorktreeWriter', () => {
     await expect(writerFor(new FakeApi(null, new FakeRepo('/p'))).create('/p/app', { branch: 'x', base: 'main' })).rejects.toThrow('could not open');
   });
 
-  it('removes with the label and never passes force', async () => {
+  it('removes with the label and leaves force out, so the Git extension keeps asking about a dirty worktree', async () => {
     const repo = new FakeRepo('/p/app');
-    await writerFor(new FakeApi(repo)).remove('/p/app', '/p/wt', 'feat');
+    await writerFor(new FakeApi(repo)).remove('/p/app', '/p/wt', 'feat', false);
     expect(repo.deleted).toEqual([{ path: '/p/wt', options: { label: 'feat' } }]);
     expect(JSON.stringify(repo.deleted[0].options)).not.toContain('force');
+  });
+
+  it('passes force once the caller has confirmed the discard', async () => {
+    const repo = new FakeRepo('/p/app');
+    await writerFor(new FakeApi(repo)).remove('/p/app', '/p/wt', 'feat', true);
+    expect(repo.deleted).toEqual([{ path: '/p/wt', options: { label: 'feat', force: true } }]);
   });
 
   it.each([
@@ -85,7 +91,7 @@ describe('GitExtensionWorktreeWriter', () => {
     const repo = new FakeRepo('/p/app');
     repo.failure = Object.assign(new Error('raw'), { gitErrorCode });
     await expect(writerFor(new FakeApi(repo)).create('/p/app', { branch: 'x', base: 'main' })).rejects.toThrow(text);
-    await expect(writerFor(new FakeApi(repo)).remove('/p/app', '/p/wt', 'x')).rejects.toThrow(text);
+    await expect(writerFor(new FakeApi(repo)).remove('/p/app', '/p/wt', 'x', false)).rejects.toThrow(text);
   });
 
   it('passes other errors through', async () => {
@@ -96,6 +102,6 @@ describe('GitExtensionWorktreeWriter', () => {
 
   it('explains a disabled Git extension', async () => {
     await expect(writerFor(undefined).create('/p/app', { branch: 'x', base: 'main' })).rejects.toThrow('built-in Git extension is disabled');
-    await expect(writerFor(undefined).remove('/p/app', '/p/wt', 'x')).rejects.toThrow('built-in Git extension is disabled');
+    await expect(writerFor(undefined).remove('/p/app', '/p/wt', 'x', false)).rejects.toThrow('built-in Git extension is disabled');
   });
 });

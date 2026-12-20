@@ -1,5 +1,5 @@
 import { strict as assert } from 'node:assert';
-import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import * as vscode from 'vscode';
@@ -132,12 +132,40 @@ export const tests: E2eTest[] = [
       const createdReal = realpathSync(created);
       assert.ok(fixtureProject(testApi).worktrees.some((w) => w.worktree.realPath === createdReal), 'created worktree is not listed');
 
-      const result = await testApi.removeWorktree(main, created, true);
+      const result = await testApi.removeWorktree(main, created, { deleteBranch: true });
       await testApi.refreshAll();
       assert.ok(!fixtureProject(testApi).worktrees.some((w) => w.worktree.realPath === createdReal), 'removed worktree is still listed');
       assert.deepEqual(result.branch, { branch: 'e2e/new', status: 'deleted' });
       const branches = spawnSync('git', ['-C', main, 'branch', '--list', 'e2e/new'], { encoding: 'utf8' }).stdout.trim();
       assert.equal(branches, '', 'the branch was not deleted');
+    },
+  },
+  {
+    // Through the real Git extension and a real Task: the teardown of the user's config must not run for a removal
+    // that is still waiting for the user to accept losing uncommitted work.
+    name: 'a dirty worktree is refused before its teardown runs, and removed with it once forced',
+    fn: async () => {
+      const testApi = await activate();
+      const main = fixtureProject(testApi).project.path;
+      const marker = join(env('WA_E2E_FIXTURE'), 'teardown-marker');
+      const configDir = join(env('XDG_CONFIG_HOME'), 'worktree-agents');
+      mkdirSync(configDir, { recursive: true });
+      writeFileSync(join(configDir, 'scripts.json'), JSON.stringify({ default: { teardown: [`printf '%s' "$BRANCH" > "${marker}"`] } }));
+      try {
+        const created = await testApi.createWorktree(main, 'e2e/dirty', 'main');
+        writeFileSync(join(created, 'unsaved.txt'), 'work in progress\n');
+
+        await assert.rejects(testApi.removeWorktree(main, created), { name: 'DirtyWorktreeError' });
+        assert.ok(existsSync(created), 'the worktree was removed without confirmation');
+        assert.ok(!existsSync(marker), 'the teardown ran before the user confirmed');
+
+        await testApi.removeWorktree(main, created, { force: true });
+        assert.ok(!existsSync(created), 'the forced removal left the worktree behind');
+        assert.equal(readFileSync(marker, 'utf8'), 'e2e/dirty');
+      } finally {
+        rmSync(join(configDir, 'scripts.json'), { force: true });
+        spawnSync('git', ['-C', main, 'branch', '-D', 'e2e/dirty']);
+      }
     },
   },
   {

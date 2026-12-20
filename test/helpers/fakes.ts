@@ -35,6 +35,13 @@ export class FakeGit implements GitGateway {
     // A forced attempt succeeds, as in git.
     return options.force && result.status === 'notMerged' ? { status: 'deleted' } : result;
   }
+  // Worktree paths with uncommitted changes; `statusFailure` makes the check itself fail.
+  dirty = new Set<string>();
+  statusFailure: Error | undefined;
+  async hasChanges(worktreePath: string): Promise<boolean> {
+    if (this.statusFailure) throw this.statusFailure;
+    return this.dirty.has(worktreePath);
+  }
   async validateBranchName(_repoPath: string, name: string): Promise<string | undefined> {
     this.validated.push(name);
     return this.invalidNames.get(name);
@@ -69,16 +76,16 @@ export class FakeGit implements GitGateway {
 
 export class FakeWriter implements WorktreeWriter {
   created: { repoPath: string; branch: string; base: string }[] = [];
-  removed: { repoPath: string; worktreePath: string; label: string }[] = [];
+  removed: { repoPath: string; worktreePath: string; label: string; force: boolean }[] = [];
   error: Error | undefined;
   async create(repoPath: string, request: { branch: string; base: string }): Promise<string> {
     if (this.error) throw this.error;
     this.created.push({ repoPath, ...request });
     return `${repoPath}.worktrees/${request.branch.replaceAll('/', '-')}`;
   }
-  async remove(repoPath: string, worktreePath: string, label: string): Promise<void> {
+  async remove(repoPath: string, worktreePath: string, label: string, force: boolean): Promise<void> {
     if (this.error) throw this.error;
-    this.removed.push({ repoPath, worktreePath, label });
+    this.removed.push({ repoPath, worktreePath, label, force });
   }
 }
 

@@ -15,6 +15,7 @@ async function main(): Promise<void> {
         WA_E2E_FAKEBIN: fixture.fakebin,
         WA_E2E_HOLD: fixture.hold,
         WA_E2E_FIXTURE: fixture.root,
+        XDG_CONFIG_HOME: fixture.configHome,
       },
     });
   } finally {

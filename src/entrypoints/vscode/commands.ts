@@ -6,12 +6,13 @@ import type { CreateWorktree } from '../../application/useCases/createWorktree';
 import type { FocusAgentTerminal } from '../../application/useCases/focusAgentTerminal';
 import type { OpenWorktreeTerminal } from '../../application/useCases/openWorktreeTerminal';
 import type { RemoveProject } from '../../application/useCases/removeProject';
-import type { BranchOutcome, DeleteBranch } from '../../application/useCases/deleteBranch';
-import { TeardownFailedError, type RemoveWorktree, type RemoveWorktreeResult } from '../../application/useCases/removeWorktree';
+import type { DeleteBranch } from '../../application/useCases/deleteBranch';
+import type { RemoveWorktree } from '../../application/useCases/removeWorktree';
 import type { RunWorktreeScripts, ScriptsOutcome } from '../../application/useCases/runWorktreeScripts';
 import { SCRIPT_CONFIG_TEMPLATE } from '../../domain/scriptConfig';
 import { worktreeLabel } from '../../domain/worktree';
 import type { ProjectNode } from '../../domain/sidebarModel';
+import { removeWorktreeFlow, type RemovalUi } from './removalFlow';
 import type { TreeNode } from './treeNodes';
 
 export interface CommandDeps {
@@ -86,38 +87,16 @@ export function registerCommands(deps: CommandDeps): vscode.Disposable[] {
     }
   };
 
+  const removalUi: RemovalUi = {
+    confirm: ({ message, detail, buttons }) => Promise.resolve(vscode.window.showWarningMessage(message, { modal: true, detail }, ...buttons)),
+    info: (message) => { void vscode.window.showInformationMessage(message); },
+    warn: (message) => { void vscode.window.showWarningMessage(message); },
+    editScripts: async () => { await vscode.commands.executeCommand('worktreeAgents.editScripts'); },
+  };
+
   const offerEditScripts = async (message: string): Promise<void> => {
     const action = await vscode.window.showWarningMessage(message, 'Edit Scripts');
     if (action === 'Edit Scripts') await vscode.commands.executeCommand('worktreeAgents.editScripts');
-  };
-
-  // The worktree is already gone here, so every branch problem is a notice, never an error.
-  const reportBranch = async (outcome: BranchOutcome, repoPath: string): Promise<void> => {
-    switch (outcome.status) {
-      case 'deleted':
-        void vscode.window.showInformationMessage(`Removed the worktree and deleted branch ${outcome.branch}.`);
-        return;
-      case 'protected':
-        void vscode.window.showInformationMessage(`Removed the worktree. Branch ${outcome.branch} was kept because it is the default branch.`);
-        return;
-      case 'failed':
-        logger.warn(`Could not delete branch ${outcome.branch}: ${outcome.message}`);
-        void vscode.window.showWarningMessage(`Removed the worktree, but branch ${outcome.branch} could not be deleted: ${outcome.message}`);
-        return;
-      case 'notMerged': {
-        const force = await vscode.window.showWarningMessage(
-          `Branch ${outcome.branch} has commits that are not merged.`,
-          { modal: true, detail: 'The worktree is already removed. Deleting the branch discards those commits from every branch (a squash-merge also looks unmerged to git).' },
-          'Delete Branch Anyway',
-        );
-        if (force !== 'Delete Branch Anyway') {
-          void vscode.window.showInformationMessage(`Removed the worktree. Branch ${outcome.branch} was kept.`);
-          return;
-        }
-        await reportBranch(await deps.deleteBranch.execute({ repoPath, branch: outcome.branch, force: true }), repoPath);
-        return;
-      }
-    }
   };
 
   // Wraps every handler so a failure is shown and logged, never thrown into VS Code.
@@ -232,44 +211,10 @@ export function registerCommands(deps: CommandDeps): vscode.Disposable[] {
         void vscode.window.showInformationMessage('Select a linked worktree in the Worktree Agents view.');
         return;
       }
-      const { worktree, agents } = node.worktree;
-      const repoPath = node.project.project.path;
-      const branch = worktree.detached ? undefined : worktree.branch;
-      const policy = deps.settings.deleteBranchOnRemove();
-
-      const teardownCount = await deps.scripts.count('teardown', repoPath);
-      const detail = [
-        worktree.path,
-        teardownCount > 0 ? `${teardownCount} teardown command(s) will run first.` : '',
-        agents.length > 0 ? `${agents.length} agent terminal(s) in this worktree will not be closed.` : '',
-        branch !== undefined && policy === 'always' ? `Branch ${branch} will be deleted too.` : '',
-      ].filter((line) => line !== '').join('\n');
-      const withBranch = 'Remove + Delete Branch';
-      const choice = await vscode.window.showWarningMessage(
-        `Remove worktree ${worktreeLabel(worktree)}?`,
-        { modal: true, detail },
-        'Remove',
-        ...(branch !== undefined && policy === 'ask' ? [withBranch] : []),
+      await removeWorktreeFlow(
+        { ...deps, ui: removalUi, logger },
+        { repoPath: node.project.project.path, worktree: node.worktree.worktree, agentCount: node.worktree.agents.length },
       );
-      if (choice === undefined) return;
-      const deleteBranch = branch !== undefined && (choice === withBranch || policy === 'always');
-
-      const remove = (skipTeardown: boolean): Promise<RemoveWorktreeResult> =>
-        deps.removeWorktree.execute({ repoPath, worktree, label: worktreeLabel(worktree), deleteBranch, skipTeardown });
-      let result: RemoveWorktreeResult;
-      try {
-        result = await remove(false);
-      } catch (e) {
-        if (!(e instanceof TeardownFailedError)) throw e;
-        const buttons = e.invalidConfig ? ['Remove Anyway', 'Edit Scripts'] : ['Remove Anyway'];
-        const answer = await vscode.window.showWarningMessage(e.message, { modal: true, detail: 'Nothing was removed. Remove the worktree without its teardown?' }, ...buttons);
-        if (answer === 'Edit Scripts') await vscode.commands.executeCommand('worktreeAgents.editScripts');
-        if (answer !== 'Remove Anyway') return;
-        result = await remove(true);
-      }
-      await deps.refreshWorktrees();
-      if (result.branch) await reportBranch(result.branch, repoPath);
-      else void vscode.window.showInformationMessage(`Removed worktree ${worktreeLabel(worktree)}.`);
     })),
 
     vscode.commands.registerCommand('worktreeAgents.editScripts', guarded(async () => {

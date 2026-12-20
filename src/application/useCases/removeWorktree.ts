@@ -1,5 +1,5 @@
 import { isRemovable, type Worktree } from '../../domain/worktree';
-import type { WorktreeWriter } from '../ports';
+import type { GitGateway, WorktreeWriter } from '../ports';
 import type { BranchOutcome, DeleteBranch } from './deleteBranch';
 import type { RunWorktreeScripts } from './runWorktreeScripts';
 
@@ -17,6 +17,15 @@ export class MissingWorktreeError extends Error {
   }
 }
 
+// Raised before the teardown runs: a script that stopped services or dropped a database must not
+// run for a removal the user can still cancel.
+export class DirtyWorktreeError extends Error {
+  constructor(readonly path: string) {
+    super(`The worktree has uncommitted changes: ${path}`);
+    this.name = 'DirtyWorktreeError';
+  }
+}
+
 export interface RemoveWorktreeResult { branch?: BranchOutcome }
 
 // Raised before anything is removed, so the caller can offer to go on without the teardown.
@@ -28,17 +37,31 @@ export class TeardownFailedError extends Error {
 }
 
 export class RemoveWorktree {
-  constructor(private readonly deps: { writer: WorktreeWriter; deleteBranch: DeleteBranch; scripts: RunWorktreeScripts }) {}
+  constructor(private readonly deps: { writer: WorktreeWriter; git: Pick<GitGateway, 'hasChanges'>; deleteBranch: DeleteBranch; scripts: RunWorktreeScripts }) {}
 
   // The branch is only touched once the worktree is gone: git refuses to delete a branch that is checked out.
-  async execute({ repoPath, worktree, label, deleteBranch = false, skipTeardown = false }: { repoPath: string; worktree: Worktree; label: string; deleteBranch?: boolean; skipTeardown?: boolean }): Promise<RemoveWorktreeResult> {
+  async execute({ repoPath, worktree, label, deleteBranch = false, skipTeardown = false, force = false }: {
+    repoPath: string; worktree: Worktree; label: string; deleteBranch?: boolean; skipTeardown?: boolean;
+    // The caller already asked the user about uncommitted changes.
+    force?: boolean;
+  }): Promise<RemoveWorktreeResult> {
     if (!isRemovable(worktree)) throw new WorktreeNotRemovableError(worktree.path);
     // The Git extension cannot delete a folder that is already gone; pruning is the right fix.
     if (worktree.prunable) throw new MissingWorktreeError(worktree.path);
+    if (!force && (await this.isDirty(worktree))) throw new DirtyWorktreeError(worktree.path);
     if (!skipTeardown) await this.teardown(repoPath, worktree);
-    await this.deps.writer.remove(repoPath, worktree.path, label);
+    await this.deps.writer.remove(repoPath, worktree.path, label, force);
     if (!deleteBranch || worktree.detached || worktree.branch === undefined) return {};
     return { branch: await this.deps.deleteBranch.execute({ repoPath, branch: worktree.branch, force: false }) };
+  }
+
+  private async isDirty(worktree: Worktree): Promise<boolean> {
+    try {
+      return await this.deps.git.hasChanges(worktree.path);
+    } catch {
+      // Not knowing must not block a removal; the Git extension still asks before it discards anything.
+      return false;
+    }
   }
 
   private async teardown(repoPath: string, worktree: Worktree): Promise<void> {

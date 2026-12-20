@@ -32,11 +32,30 @@ describe('GitCliGateway.listRefs', () => {
     expect(refs.defaultRef).toBe('main');
   });
 
-  it('has no defaultRef when neither main nor master exists', async () => {
+  it('has no defaultRef when no conventional or configured name exists', async () => {
     const f = track(createPrimaryWithLinked());
-    mustGit(['branch', '-m', 'main', 'trunk'], f.main);
+    mustGit(['branch', '-m', 'main', 'release'], f.main);
     const refs = await gateway().listRefs(f.main);
     expect(refs.defaultRef).toBeUndefined();
+  });
+
+  it('knows a trunk branch, so the default is not left unprotected', async () => {
+    const f = track(createPrimaryWithLinked());
+    mustGit(['branch', '-m', 'main', 'trunk'], f.main);
+    expect((await gateway().listRefs(f.main)).defaultRef).toBe('trunk');
+  });
+
+  it('follows init.defaultBranch for a name nobody could guess', async () => {
+    const f = track(createPrimaryWithLinked());
+    mustGit(['branch', '-m', 'main', 'release'], f.main);
+    mustGit(['config', 'init.defaultBranch', 'release'], f.main);
+    expect((await gateway().listRefs(f.main)).defaultRef).toBe('release');
+  });
+
+  it('ignores an init.defaultBranch that matches no branch', async () => {
+    const f = track(createPrimaryWithLinked());
+    mustGit(['config', 'init.defaultBranch', 'nothing-here'], f.main);
+    expect((await gateway().listRefs(f.main)).defaultRef).toBe('main');
   });
 
   it('uses origin/HEAD when it resolves and skips the HEAD ref itself', async () => {

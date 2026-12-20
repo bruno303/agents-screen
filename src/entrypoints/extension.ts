@@ -46,7 +46,7 @@ export interface TestApi {
   model(): SidebarModel;
   worktreeNode(path: string): TreeNode | undefined;
   createWorktree(repoPath: string, branch: string, base: string): Promise<string>;
-  removeWorktree(repoPath: string, worktreePath: string, deleteBranch?: boolean): Promise<RemoveWorktreeResult>;
+  removeWorktree(repoPath: string, worktreePath: string, options?: { deleteBranch?: boolean; force?: boolean }): Promise<RemoveWorktreeResult>;
   runScript(request: { cwd: string; env: Record<string, string>; commands: string[] }): Promise<ScriptRun>;
 }
 
@@ -121,7 +121,7 @@ export function activate(context: vscode.ExtensionContext): TestApi | undefined 
   const scriptConfig = new FileScriptConfigSource(scriptConfigPath(process.env, homedir()));
   const scriptRunner = new TaskScriptRunner();
   const scripts = new RunWorktreeScripts({ config: scriptConfig, runner: scriptRunner, paths, home: homedir(), logger });
-  const removeWorktree = new RemoveWorktree({ writer, deleteBranch, scripts });
+  const removeWorktree = new RemoveWorktree({ writer, git, deleteBranch, scripts });
 
   const commands = registerCommands({
     addProject: new AddProject({ git, store, paths }),
@@ -161,11 +161,11 @@ export function activate(context: vscode.ExtensionContext): TestApi | undefined 
     worktreeNode: (path) => provider.findWorktree(path),
     createWorktree: (repoPath, branch, base) => createWorktree.execute({ repoPath, branch, base }),
     runScript: (request) => scriptRunner.run({ title: 'E2E script', ...request }),
-    removeWorktree: async (repoPath, worktreePath, deleteBranch = false) => {
+    removeWorktree: async (repoPath, worktreePath, { deleteBranch = false, force = false } = {}) => {
       await service.refreshWorktrees();
       const node = provider.findWorktree(worktreePath);
       if (node?.kind !== 'worktree') throw new Error(`No worktree at ${worktreePath}`);
-      const result = await removeWorktree.execute({ repoPath, worktree: node.worktree.worktree, label: worktreeLabel(node.worktree.worktree), deleteBranch });
+      const result = await removeWorktree.execute({ repoPath, worktree: node.worktree.worktree, label: worktreeLabel(node.worktree.worktree), deleteBranch, force });
       await service.refreshWorktrees();
       return result;
     },

@@ -9,6 +9,8 @@ export interface E2eFixture {
   worktree: string;
   fakebin: string;
   hold: string;
+  // Stands in for XDG_CONFIG_HOME so the run never reads or writes the developer's own scripts.json.
+  configHome: string;
   dispose: () => void;
 }
 
@@ -44,5 +46,8 @@ export function createE2eFixture(): E2eFixture {
   const hold = join(root, 'hold.js');
   writeFileSync(hold, 'setInterval(() => {}, 1000);\n');
 
-  return { root, main, worktree, fakebin, hold, dispose: () => rmSync(root, { recursive: true, force: true }) };
+  const configHome = join(root, 'config');
+  mkdirSync(configHome);
+
+  return { root, main, worktree, fakebin, hold, configHome, dispose: () => rmSync(root, { recursive: true, force: true }) };
 }
