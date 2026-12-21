@@ -40,6 +40,12 @@ npm run build:e2e               # compiles the E2E launcher and suite into dist-
 npm run test:e2e                # builds, then runs the E2E suite in a real VS Code (needs a display; headless Linux: xvfb-run -a npm run test:e2e)
 ```
 
+## Releasing
+
+- Prerequisite: a Trusted Publishing policy on the VS Code Marketplace publisher `bruno-oliveira-812` for repo `bruno303/agents-screen` and workflow `.github/workflows/release.yml`. No Marketplace secret or PAT is stored in GitHub.
+- Flow: write changes under `## [Unreleased]` in `CHANGELOG.md`, merge to `main`, then run Actions -> Release -> Run workflow. Leave the version empty to bump the patch of the latest `v*` tag (or `package.json` version when no tags exist), or pass an explicit `X.Y.Z`. CLI: `gh workflow run release.yml` or `gh workflow run release.yml -f version=0.3.0`.
+- The workflow runs CI + E2E, injects the version into the VSIX without modifying `package.json` in the repo, publishes via OIDC, and creates/pushes the `vX.Y.Z` tag plus the GitHub Release with notes from the changelog.
+
 ## Tests
 
 - `npm test` runs without VS Code: `test/bundle.test.ts` loads the built bundle against a stubbed `vscode`.
