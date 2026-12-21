@@ -6,6 +6,13 @@ on:
   pull_request:
     branches: [main]
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      version:
+        description: Version to package into the VSIX (X.Y.Z); empty uses package.json as-is.
+        required: false
+        type: string
+        default: ''
 
 # A new push to the same branch cancels the previous run, so only the latest
 # commit is verified.
@@ -49,9 +56,25 @@ jobs:
       - name: Test
         run: npm test
 
+      # Release runs inject the version here so the changelog heading matches
+      # the VSIX version without committing a package.json bump.
+      - name: Prepare changelog for release
+        if: matrix.os == 'ubuntu-latest' && inputs.version != ''
+        env:
+          VERSION: ${{ inputs.version }}
+        run: node scripts/release-notes.mjs "$VERSION" --prepare > /dev/null
+
       - name: Package extension
         if: matrix.os == 'ubuntu-latest'
-        run: npm run package
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          if [ -n "$VERSION" ]; then
+            npm run package -- "$VERSION" --no-update-package-json
+          else
+            npm run package
+          fi
 
       - name: Upload the packaged extension
         if: matrix.os == 'ubuntu-latest'
