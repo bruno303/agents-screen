@@ -71,7 +71,7 @@ jobs:
         run: |
           set -euo pipefail
           if [ -n "$VERSION" ]; then
-            npx vsce package "$VERSION" --no-update-package-json --no-dependencies
+            npm run package -- "$VERSION" --no-update-package-json
           else
             npm run package
           fi

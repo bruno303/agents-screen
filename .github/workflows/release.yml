@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: Version to release as X.Y.Z. Leave empty to bump the patch version of the latest v* tag (or package.json version when no tags exist).
+        description: Version to release as X.Y.Z. Leave empty to bump the patch version of the highest of the latest v* tag and package.json version.
         required: false
         type: string
         default: ''

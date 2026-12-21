@@ -34,6 +34,20 @@ describe('release-version.mjs', () => {
     expect(result.stdout).toBe('1.2.4\n');
   });
 
+  it('bumps the patch of package.json when it is ahead of the latest tag', () => {
+    const result = run('v0.3.0', '0.4.0');
+    expect(result.status).toBe(0);
+    expect(result.stdout).toBe('0.4.1\n');
+  });
+
+  it('rejects an explicit version below the highest of tag and package.json', () => {
+    expectFailure(run('v0.3.0', '0.4.0', '0.3.1'));
+    expectFailure(run('v0.3.0', '0.4.0', '0.4.0'));
+    const result = run('v0.3.0', '0.4.0', '0.4.1');
+    expect(result.status).toBe(0);
+    expect(result.stdout).toBe('0.4.1\n');
+  });
+
   it('accepts an explicit requested version greater than the base', () => {
     const result = run('v0.2.0', '0.2.0', '0.3.0');
     expect(result.status).toBe(0);

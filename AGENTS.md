@@ -43,7 +43,7 @@ npm run test:e2e                # builds, then runs the E2E suite in a real VS C
 ## Releasing
 
 - Prerequisite: a Trusted Publishing policy on the VS Code Marketplace publisher `bruno-oliveira-812` for repo `bruno303/agents-screen` and workflow `.github/workflows/release.yml`. No Marketplace secret or PAT is stored in GitHub.
-- Flow: write changes under `## [Unreleased]` in `CHANGELOG.md`, merge to `main`, then run Actions -> Release -> Run workflow. Leave the version empty to bump the patch of the latest `v*` tag (or `package.json` version when no tags exist), or pass an explicit `X.Y.Z`. CLI: `gh workflow run release.yml` or `gh workflow run release.yml -f version=0.3.0`.
+- Flow: write changes under `## [Unreleased]` in `CHANGELOG.md`, merge to `main`, then run Actions -> Release -> Run workflow. Leave the version empty to bump the patch of the highest of the latest `v*` tag and `package.json` version, or pass an explicit `X.Y.Z` greater than that base. CLI: `gh workflow run release.yml` or `gh workflow run release.yml -f version=0.3.0`.
 - The workflow runs CI + E2E, injects the version into the VSIX without modifying `package.json` in the repo, publishes via OIDC, and creates/pushes the `vX.Y.Z` tag plus the GitHub Release with notes from the changelog.
 
 ## Tests

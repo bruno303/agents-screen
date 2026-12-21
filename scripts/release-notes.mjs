@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import process from 'node:process';
+import { isVersion } from './version-format.mjs';
 
-const VERSION_PATTERN = /^\d+\.\d+\.\d+$/;
 const UNRELEASED_HEADING = /^## \[Unreleased\]/;
 const CHANGELOG = 'CHANGELOG.md';
 
@@ -43,7 +43,7 @@ const [version, ...flags] = process.argv.slice(2);
 if (version === undefined) {
   fail('Usage: release-notes.mjs <version> [--prepare]');
 }
-if (!VERSION_PATTERN.test(version)) {
+if (!isVersion(version)) {
   fail(`Invalid version: ${JSON.stringify(version)} (expected X.Y.Z)`);
 }
 const unknownFlags = flags.filter((flag) => flag !== '--prepare');
