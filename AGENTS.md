@@ -49,5 +49,5 @@ npm run test:e2e                # builds, then runs the E2E suite in a real VS C
 ## Tests
 
 - `npm test` runs without VS Code: `test/bundle.test.ts` loads the built bundle against a stubbed `vscode`.
-- The E2E (`test/e2e/`) runs in a real VS Code, downloaded on first run, and reaches the extension through `TestApi`, exported only under `ExtensionMode.Test`. CI runs it on Linux and macOS with VS Code 1.141.0 and stable. Anything that depends on VS Code's own behaviour (tasks, the Git extension, terminals) needs an E2E case; a stub proves nothing about it.
+- The E2E (`test/e2e/`) runs in a real VS Code, downloaded on first run, and reaches the extension through `TestApi`, exported only under `ExtensionMode.Test`. PR and release CI run it on Linux with VS Code 1.141.0 and stable; the separate macOS workflow runs verify and E2E on pushes to main, nightly and manually. Anything that depends on VS Code's own behaviour (tasks, the Git extension, terminals) needs an E2E case; a stub proves nothing about it.
 - macOS `ps`/`lsof` parsing is covered by fixtures and the macOS CI job.

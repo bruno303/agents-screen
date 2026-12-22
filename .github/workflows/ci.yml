@@ -28,8 +28,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # macOS runs the same tests so the ps/lsof adapters meet a real Mac.
-        os: [ubuntu-latest, macos-latest]
+        # macOS runs in the separate macOS workflow so a busy macOS runner queue
+        # never blocks pull requests or releases.
+        os: [ubuntu-latest]
 
     steps:
       - name: Checkout
@@ -91,7 +92,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-latest]
         # 1.141.0 is the engines floor; stable catches newer breakage.
         vscode: ['1.141.0', 'stable']
     env:
@@ -111,9 +112,4 @@ jobs:
         run: npm ci
 
       - name: E2E (Linux)
-        if: runner.os == 'Linux'
         run: xvfb-run -a npm run test:e2e
-
-      - name: E2E (macOS)
-        if: runner.os == 'macOS'
-        run: npm run test:e2e
