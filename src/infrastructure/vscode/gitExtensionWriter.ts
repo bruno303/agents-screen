@@ -1,7 +1,7 @@
 import { realpath as fsRealpath } from 'node:fs/promises';
 import type * as vscode from 'vscode';
 import type { WorktreeWriter } from '../../application/ports';
-import type { GitExtensionApi, GitRepositoryApi } from '../vscode/gitExtension';
+import type { GitExtensionApi, GitRepositoryApi } from './gitExtension';
 
 const DISABLED_MESSAGE = 'The built-in Git extension is disabled; enable it to create or remove worktrees';
 

@@ -11,12 +11,13 @@ VS Code extension (Linux and macOS) listing git projects, their worktrees and th
 
 ## Dependency rule
 
-- `domain` imports only from `domain`; no `vscode`, no `node:*`.
-- `application` imports only `domain` and `application`; no `vscode`, no `node:*`.
-- `infrastructure` may import domain, application, `node:*`, `vscode` and itself, never `entrypoints`.
-- `entrypoints` may import anything.
+- `domain` imports only from `domain`; no `vscode`, no `node:*`, no package.
+- `application` imports only `domain` and `application`; no `vscode`, no `node:*`, no package.
+- `infrastructure` may import `domain`, `infrastructure`, `application/ports.ts` and `application/errors.ts`, plus `node:*`, `vscode` and packages, never `entrypoints`. Inside `infrastructure`, each subpackage (`exec`, `fs`, `git`, `process`, `vscode`) may import only itself and `exec` as the shared subprocess runner.
+- `entrypoints` other than `extension.ts` may import `domain`, `application`, `entrypoints`, `vscode`, `node:*` and packages, never `infrastructure`.
+- `entrypoints/extension.ts` is the composition root and may import anything.
 
-Check it with `npx vitest run test/architecture.test.ts`.
+No `src/` file may import from outside `src/`, relative imports must resolve, and runtime imports in `src/` must stay acyclic (type-only imports aside). Check it with `npx vitest run test/architecture.test.ts`; it also runs in `npm test`.
 
 ## Exemplar vertical slice
 
