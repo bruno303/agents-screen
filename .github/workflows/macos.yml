@@ -1,0 +1,74 @@
+name: macOS
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    # Daily, so macOS-only breakage is noticed without blocking pull requests.
+    - cron: '0 6 * * *'
+  workflow_dispatch:
+
+# A new push to the same branch cancels the previous run, so only the latest
+# commit is verified.
+concurrency:
+  group: macos-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: verify (macos-latest)
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          # vitest 5 requires Node ^22.12 || ^24 || >=26
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      # Builds dist/extension.js, then runs the unit tests and the test that
+      # loads the built bundle against a stubbed vscode. macOS runs the same
+      # tests so the ps/lsof adapters meet a real Mac.
+      - name: Test
+        run: npm test
+
+  e2e:
+    name: e2e (macos-latest, VS Code ${{ matrix.vscode }})
+    runs-on: macos-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        # 1.141.0 is the engines floor; stable catches newer breakage.
+        vscode: ['1.141.0', 'stable']
+    env:
+      VSCODE_VERSION: ${{ matrix.vscode }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: E2E (macOS)
+        run: npm run test:e2e
