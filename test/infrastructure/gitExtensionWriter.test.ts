@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type * as vscode from 'vscode';
-import { GitExtensionWorktreeWriter } from '../../src/infrastructure/git/gitExtensionWriter';
+import { GitExtensionWorktreeWriter } from '../../src/infrastructure/vscode/gitExtensionWriter';
 import type { GitExtensionApi, GitRepositoryApi } from '../../src/infrastructure/vscode/gitExtension';
 
 const toUri = (path: string): vscode.Uri => ({ fsPath: path }) as unknown as vscode.Uri;

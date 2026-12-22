@@ -18,7 +18,7 @@ import { FileScriptConfigSource, scriptConfigPath } from '../infrastructure/fs/f
 import { NodePathResolver } from '../infrastructure/fs/nodePathResolver';
 import { runFile } from '../infrastructure/exec/runFile';
 import { GitCliGateway } from '../infrastructure/git/gitCli';
-import { GitExtensionWorktreeWriter } from '../infrastructure/git/gitExtensionWriter';
+import { GitExtensionWorktreeWriter } from '../infrastructure/vscode/gitExtensionWriter';
 import { tryGetGitApi, vscodeGitPath } from '../infrastructure/vscode/gitExtension';
 import { GlobalStateProjectStore } from '../infrastructure/vscode/globalStateProjectStore';
 import { OutputLogger } from '../infrastructure/vscode/outputLogger';
