@@ -16,21 +16,20 @@ export class TaskScriptRunner implements ScriptRunner {
     try {
       const file = join(dir, 'script.sh');
       await writeFile(file, scriptFile(request), { mode: 0o600 });
-      return await this.runTask(request.title, file, request.cwd);
+      return await this.runTask(request.title, file);
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
   }
 
-  private async runTask(title: string, file: string, cwd: string): Promise<ScriptRun> {
+  private async runTask(title: string, file: string): Promise<ScriptRun> {
     // Matching on our own id (not on the TaskExecution) means no event can slip by before executeTask resolves.
     const id = `${Date.now()}-${++this.counter}`;
     const ours = (execution: vscode.TaskExecution): boolean => (execution.task.definition as { id?: unknown }).id === id;
 
-    // Without an explicit cwd VS Code fills ${workspaceFolder}, which fails to resolve when no folder is open.
-    // In an empty window VS Code also refuses a terminal cwd outside the user home; the script cd's to the real cwd itself.
-    const processCwd = vscode.workspace.workspaceFolders?.length ? cwd : homedir();
-    const task = new vscode.Task({ type: 'worktreeAgents', id }, vscode.TaskScope.Global, title, 'Worktree Agents', new vscode.ProcessExecution('/bin/sh', [file], { cwd: processCwd }));
+    // The script cd's to the real cwd itself. An explicit cwd stops VS Code from resolving ${workspaceFolder},
+    // and homedir() is one an empty window accepts; VS Code would also substitute variables in a worktree path.
+    const task = new vscode.Task({ type: 'worktreeAgents', id }, vscode.TaskScope.Global, title, 'Worktree Agents', new vscode.ProcessExecution('/bin/sh', [file], { cwd: homedir() }));
     task.presentationOptions = {
       reveal: vscode.TaskRevealKind.Always,
       focus: false,

@@ -204,4 +204,29 @@ export const tests: E2eTest[] = [
       spawnSync('rm', ['-f', marker]);
     },
   },
+  {
+    // VS Code would reject or rewrite a task cwd that is missing or contains ${...}; the task starts in homedir()
+    // and the script cd's to the real worktree path itself.
+    name: 'scripts run from homedir when the worktree path is missing or looks like a VS Code variable',
+    fn: async () => {
+      const testApi = await activate();
+      const fixture = env('WA_E2E_FIXTURE');
+
+      const missing = await testApi.runScript({ cwd: join(fixture, 'missing-worktree'), env: {}, commands: ['pwd'] });
+      assert.notEqual(missing.exitCode, undefined, 'the task did not start for a missing worktree folder');
+      assert.notEqual(missing.exitCode, 0);
+
+      const weird = join(fixture, 'wt-${env:HOME}');
+      const marker = join(fixture, 'weird-cwd-marker');
+      mkdirSync(weird, { recursive: true });
+      try {
+        const run = await testApi.runScript({ cwd: weird, env: { MARKER: marker }, commands: ['pwd > "$MARKER"'] });
+        assert.equal(run.exitCode, 0);
+        assert.equal(readFileSync(marker, 'utf8').trim(), weird);
+      } finally {
+        rmSync(weird, { recursive: true, force: true });
+        rmSync(marker, { force: true });
+      }
+    },
+  },
 ];
