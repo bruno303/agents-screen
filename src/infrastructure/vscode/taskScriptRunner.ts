@@ -1,5 +1,5 @@
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import * as vscode from 'vscode';
 import type { ScriptRun, ScriptRunner } from '../../application/ports';
@@ -27,7 +27,9 @@ export class TaskScriptRunner implements ScriptRunner {
     const id = `${Date.now()}-${++this.counter}`;
     const ours = (execution: vscode.TaskExecution): boolean => (execution.task.definition as { id?: unknown }).id === id;
 
-    const task = new vscode.Task({ type: 'worktreeAgents', id }, vscode.TaskScope.Global, title, 'Worktree Agents', new vscode.ProcessExecution('/bin/sh', [file]));
+    // The script cd's to the real cwd itself. An explicit cwd stops VS Code from resolving ${workspaceFolder},
+    // and homedir() is one an empty window accepts; VS Code would also substitute variables in a worktree path.
+    const task = new vscode.Task({ type: 'worktreeAgents', id }, vscode.TaskScope.Global, title, 'Worktree Agents', new vscode.ProcessExecution('/bin/sh', [file], { cwd: homedir() }));
     task.presentationOptions = {
       reveal: vscode.TaskRevealKind.Always,
       focus: false,

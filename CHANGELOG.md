@@ -5,6 +5,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- Setup and teardown scripts now run when no project or folder is open in VS Code.
+
+## [0.3.0] - 2026-12-21
+
 ### Added
 
 - Removing a worktree can delete its local branch too: a **Remove + Delete Branch** button, or `worktreeAgents.deleteBranchOnRemove` (`ask`, `always`, `never`). Git's safe delete is tried first; a branch with unmerged commits is only deleted after a second confirmation, and the default branch is never deleted. The default branch is also recognised as `trunk` or `init.defaultBranch`, not only `main` and `master`.

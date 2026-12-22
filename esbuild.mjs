@@ -25,6 +25,7 @@ const e2eBase = { bundle: true, platform: 'node', format: 'cjs', target: 'node20
 if (e2e) {
   await esbuild.build({ ...e2eBase, entryPoints: ['test/e2e/runTests.ts'], outfile: 'dist-e2e/runTests.js', external: ['@vscode/test-electron'] });
   await esbuild.build({ ...e2eBase, entryPoints: ['test/e2e/suite/index.ts'], outfile: 'dist-e2e/suite/index.js', external: ['vscode'] });
+  await esbuild.build({ ...e2eBase, entryPoints: ['test/e2e/suite/noWorkspace.ts'], outfile: 'dist-e2e/suite/noWorkspace.js', external: ['vscode'] });
 } else if (watch) {
   const context = await esbuild.context(options);
   await context.watch();
