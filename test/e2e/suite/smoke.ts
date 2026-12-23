@@ -141,6 +141,55 @@ export const tests: E2eTest[] = [
     },
   },
   {
+    name: 'removing a worktree closes its linked terminals and keeps outside terminals open',
+    fn: async () => {
+      const testApi = await activate();
+      const main = fixtureProject(testApi).project.path;
+      const created = await testApi.createWorktree(main, 'e2e/close-terminals', 'main');
+      await testApi.refreshAll();
+      const createdNode = testApi.worktreeNode(created);
+      assert.ok(createdNode?.kind === 'worktree', 'no tree node for the created worktree');
+      const createdTerminals: vscode.Terminal[] = [];
+      let outsideTerminal: vscode.Terminal | undefined;
+      try {
+        const beforeFirst = new Set(vscode.window.terminals);
+        await vscode.commands.executeCommand('worktreeAgents.openTerminal', createdNode);
+        const agentTerminal = await waitFor('the first terminal in the created worktree', async () => vscode.window.terminals.find((t) => !beforeFirst.has(t)));
+        createdTerminals.push(agentTerminal);
+        agentTerminal.sendText(`"${join(env('WA_E2E_FAKEBIN'), 'claude')}" "${env('WA_E2E_HOLD')}"`);
+        await waitFor('a Claude Code agent under the created worktree', async () => {
+          await testApi.refreshAgents();
+          const node = testApi.worktreeNode(created);
+          return node?.kind === 'worktree' && node.worktree.agents.some((a) => a.agentLabel === 'Claude Code') ? true : undefined;
+        });
+
+        const beforeSecond = new Set(vscode.window.terminals);
+        await vscode.commands.executeCommand('worktreeAgents.openTerminal', testApi.worktreeNode(created));
+        const secondTerminal = await waitFor('the second terminal in the created worktree', async () => vscode.window.terminals.find((t) => !beforeSecond.has(t)));
+        createdTerminals.push(secondTerminal);
+
+        const mainNode = testApi.worktreeNode(main);
+        assert.ok(mainNode, 'no tree node for the primary worktree');
+        const beforeOutside = new Set(vscode.window.terminals);
+        await vscode.commands.executeCommand('worktreeAgents.openTerminal', mainNode);
+        outsideTerminal = await waitFor('the outside terminal in the primary worktree', async () => vscode.window.terminals.find((t) => !beforeOutside.has(t)));
+
+        await testApi.removeWorktree(main, created, { deleteBranch: true, closeTerminals: true });
+
+        await waitFor('the created worktree terminals to close', async () =>
+          createdTerminals.every((t) => !vscode.window.terminals.includes(t)) ? true : undefined);
+        assert.ok(outsideTerminal && vscode.window.terminals.includes(outsideTerminal), 'the outside terminal was closed');
+        await waitFor('the created worktree folder to be removed', async () => (existsSync(created) ? undefined : true));
+      } finally {
+        for (const terminal of [...createdTerminals, ...(outsideTerminal ? [outsideTerminal] : [])]) {
+          if (vscode.window.terminals.includes(terminal)) terminal.dispose();
+        }
+        spawnSync('git', ['-C', main, 'worktree', 'remove', '--force', created], { encoding: 'utf8' });
+        spawnSync('git', ['-C', main, 'branch', '-D', 'e2e/close-terminals'], { encoding: 'utf8' });
+      }
+    },
+  },
+  {
     // Through the real Git extension and a real Task: the teardown of the user's config must not run for a removal
     // that is still waiting for the user to accept losing uncommitted work.
     name: 'a dirty worktree is refused before its teardown runs, and removed with it once forced',

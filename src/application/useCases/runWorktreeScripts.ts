@@ -1,4 +1,4 @@
-import { commandsFor, expandHome, parseScriptConfig, scriptEnv, type ScriptConfig, type ScriptPhase, type ScriptSet } from '../../domain/scriptConfig';
+import { closeTerminalsOnRemoveFor, commandsFor, DEFAULT_CLOSE_TERMINALS_ON_REMOVE, expandHome, parseScriptConfig, scriptEnv, type ScriptConfig, type ScriptPhase, type ScriptSet } from '../../domain/scriptConfig';
 import type { Logger, PathResolver, ScriptConfigSource, ScriptRunner } from '../ports';
 
 export type ScriptsOutcome =
@@ -16,6 +16,12 @@ export class RunWorktreeScripts {
   async count(phase: ScriptPhase, repoPath: string): Promise<number> {
     const resolved = await this.resolve(repoPath);
     return 'error' in resolved ? 0 : commandsFor(resolved.config, resolved.project, phase).length;
+  }
+
+  async closeTerminalsOnRemove(repoPath: string): Promise<boolean> {
+    const resolved = await this.resolve(repoPath);
+    if ('error' in resolved) return DEFAULT_CLOSE_TERMINALS_ON_REMOVE;
+    return closeTerminalsOnRemoveFor(resolved.config, resolved.project);
   }
 
   async execute({ phase, repoPath, worktreePath, branch }: { phase: ScriptPhase; repoPath: string; worktreePath: string; branch?: string }): Promise<ScriptsOutcome> {

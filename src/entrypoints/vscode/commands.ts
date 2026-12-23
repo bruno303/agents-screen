@@ -3,6 +3,7 @@ import { NotAGitRepositoryError } from '../../application/errors';
 import type { GitGateway, Logger, RepoRefs, ScriptConfigSource, Settings } from '../../application/ports';
 import type { AddProject } from '../../application/useCases/addProject';
 import type { CreateWorktree } from '../../application/useCases/createWorktree';
+import type { FindWorktreeTerminals } from '../../application/useCases/findWorktreeTerminals';
 import type { FocusAgentTerminal } from '../../application/useCases/focusAgentTerminal';
 import type { OpenWorktreeTerminal } from '../../application/useCases/openWorktreeTerminal';
 import type { RemoveProject } from '../../application/useCases/removeProject';
@@ -24,6 +25,7 @@ export interface CommandDeps {
   removeWorktree: RemoveWorktree;
   deleteBranch: DeleteBranch;
   scripts: RunWorktreeScripts;
+  findTerminals: Pick<FindWorktreeTerminals, 'execute'>;
   scriptConfig: ScriptConfigSource;
   settings: Pick<Settings, 'deleteBranchOnRemove'>;
   git: Pick<GitGateway, 'listRefs' | 'validateBranchName'>;
@@ -213,7 +215,11 @@ export function registerCommands(deps: CommandDeps): vscode.Disposable[] {
       }
       await removeWorktreeFlow(
         { ...deps, ui: removalUi, logger },
-        { repoPath: node.project.project.path, worktree: node.worktree.worktree, agentCount: node.worktree.agents.length },
+        {
+          repoPath: node.project.project.path,
+          worktree: node.worktree.worktree,
+          agentTerminalIds: [...new Set(node.worktree.agents.map((a) => a.terminalId))],
+        },
       );
     })),
 

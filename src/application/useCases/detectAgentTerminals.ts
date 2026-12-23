@@ -3,6 +3,7 @@ import { buildProcessIndex, descendantsOf, redactArgs, type ProcessIndex } from 
 import type { AgentTerminal } from '../../domain/sidebarModel';
 import { ActivityTracker, type AgentActivity } from '../../domain/agentActivity';
 import type { CpuTimeReader, CwdResolver, Logger, PathResolver, ProcessSnapshotProvider, Settings, TerminalGateway } from '../ports';
+import { pickTerminalCwd } from '../terminalCwd';
 
 export interface TerminalTrace {
   id: string;
@@ -80,7 +81,7 @@ export class DetectAgentTerminals {
       if (terminal.shellPid !== undefined) trace.shellPid = terminal.shellPid;
 
       for (const match of matches) {
-        const found = await this.pickCwd(resolved.get(match.pid), terminal, paths);
+        const found = await pickTerminalCwd(resolved.get(match.pid), terminal, paths);
         const activity = activities.get(match.pid);
         detected.push({
           terminalId: terminal.id,
@@ -122,20 +123,5 @@ export class DetectAgentTerminals {
     }
     this.activity.retain(agentPids);
     return result;
-  }
-
-  private async pickCwd(
-    fromProcess: string | undefined,
-    terminal: { shellIntegrationCwd?: string; creationCwd?: string },
-    paths: PathResolver,
-  ): Promise<{ cwd?: string; source: AgentTerminal['cwdSource'] }> {
-    if (fromProcess !== undefined) return { cwd: fromProcess, source: 'process' };
-    if (terminal.shellIntegrationCwd !== undefined) {
-      return { cwd: await paths.realpath(terminal.shellIntegrationCwd), source: 'shell-integration' };
-    }
-    if (terminal.creationCwd !== undefined) {
-      return { cwd: await paths.realpath(terminal.creationCwd), source: 'creation-options' };
-    }
-    return { source: 'none' };
   }
 }

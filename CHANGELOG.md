@@ -5,6 +5,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Removing a worktree closes the terminals linked to it before deletion. This is controlled by `closeTerminalsOnRemove` in `scripts.json` `default` and per-project entries (default `true`).
+
 ### Changed
 
 - Architecture tests now enforce Clean Architecture dependency direction, layer boundaries, infrastructure subpackage boundaries and acyclic runtime imports.

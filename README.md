@@ -7,7 +7,7 @@ A VS Code extension (Linux and macOS) that approximates Orca's sidebar: several 
 - A **Worktree Agents** view in the Activity Bar listing projects and their worktrees (primary first).
 - Projects come from your own list (`Add Project...`) plus the folders of the open workspace.
 - Terminals running `claude` or `opencode` appear under the worktree they run in; clicking one focuses it. The Activity Bar icon shows how many there are.
-- **Create** a worktree from the `+` button on a project (branch name, then base ref) and **remove** linked worktrees from their context menu. Both go through the built-in Git extension, so `git.worktreeIncludeFiles`, `git.worktreeSymlinkFolders` and `runOn: worktreeCreated` tasks apply; the Git extension must be enabled. Removing a worktree with uncommitted changes (untracked files included) asks first, before any teardown runs, and only then forces the removal; agent terminals in a removed worktree are not closed. The remove prompt can also delete the worktree's local branch (see `worktreeAgents.deleteBranchOnRemove`): git's safe `branch -d` runs first, a branch with unmerged commits is deleted only after a second confirmation (a squash-merged branch looks unmerged to git), and the default branch (`origin/HEAD`, `main`, `master`, `trunk` or `init.defaultBranch`) is always kept.
+- **Create** a worktree from the `+` button on a project (branch name, then base ref) and **remove** linked worktrees from their context menu. Both go through the built-in Git extension, so `git.worktreeIncludeFiles`, `git.worktreeSymlinkFolders` and `runOn: worktreeCreated` tasks apply; the Git extension must be enabled. Removing a worktree with uncommitted changes (untracked files included) asks first, before any teardown runs, and only then forces the removal. Removing a linked worktree closes the terminals linked to it before deletion, controlled by `closeTerminalsOnRemove` in `scripts.json`. The remove prompt can also delete the worktree's local branch (see `worktreeAgents.deleteBranchOnRemove`): git's safe `branch -d` runs first, a branch with unmerged commits is deleted only after a second confirmation (a squash-merged branch looks unmerged to git), and the default branch (`origin/HEAD`, `main`, `master`, `trunk` or `init.defaultBranch`) is always kept.
 - Agent rows carry the agent's logo (Claude Code, OpenCode). Project, worktree and agent icons are colored from the theme. The label turns **green with a `●` badge while the agent is working** and gray while it is idle.
 - **Show Changes** (the diff button on a worktree row) opens a panel beside the editor with the files that worktree changed: status, `+added −removed` per file and in total. Click a file to diff it against HEAD. The panel follows the selected worktree.
 - **Setup and teardown scripts** per project (see below).
@@ -38,17 +38,19 @@ Commands to run after a worktree is created (install dependencies, copy `.env`) 
 
 ```json
 {
-  "default": { "setup": [], "teardown": [] },
+  "default": { "setup": [], "teardown": [], "closeTerminalsOnRemove": true },
   "projects": {
     "~/code/my-repo": {
       "setup": ["cp \"$PRIMARY_PATH/.env\" .env", "npm ci"],
-      "teardown": ["docker compose down -v"]
+      "teardown": ["docker compose down -v"],
+      "closeTerminalsOnRemove": false
     }
   }
 }
 ```
 
 - `projects` is keyed by the path of the project's primary checkout (`~/` and symlinks are resolved). A phase set for a project replaces the `default` one; `[]` switches it off for that project.
+- `closeTerminalsOnRemove` decides whether removing a linked worktree closes the terminals linked to it before deletion: `true` closes them, `false` leaves them open. A project entry overrides `default`, which overrides the built-in `true`; a missing or invalid `scripts.json` also falls back to `true`. A linked terminal is one whose effective working directory is inside the worktree (the shell process cwd, the shell integration cwd, or the directory it was created in), plus terminals running agents assigned to that worktree. The terminals are selected when you confirm the removal; terminals in other VS Code windows are not included.
 - Commands run in order in the worktree folder, in a visible terminal-backed VS Code task (no `tasks.json` needed), with `WORKTREE_PATH`, `PRIMARY_PATH` and `BRANCH` (not set for a detached worktree) in the environment. The first failing command stops the rest.
 - **Setup** starts as soon as the worktree is created and does not block the view; a failure shows a warning. **Teardown** runs before removal and the removal waits for it. If it fails, or the file is invalid, nothing is removed until you choose **Remove Anyway**. The built-in Git extension's `runOn: worktreeCreated` tasks keep working alongside.
 

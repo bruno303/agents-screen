@@ -4,7 +4,9 @@
 export type ScriptPhase = 'setup' | 'teardown';
 
 // A phase that is absent falls back to the default; an empty list switches it off.
-export interface ScriptSet { setup?: string[]; teardown?: string[] }
+export interface ScriptSet { setup?: string[]; teardown?: string[]; closeTerminalsOnRemove?: boolean }
+
+export const DEFAULT_CLOSE_TERMINALS_ON_REMOVE = true;
 export interface ProjectScripts { path: string; scripts: ScriptSet }
 export interface ScriptConfig { defaults: ScriptSet; projects: ProjectScripts[] }
 
@@ -13,7 +15,7 @@ export type ScriptConfigParse = { config: ScriptConfig } | { error: string };
 // Shown the first time the file is opened for editing. The placeholder path
 // matches no repository, so the sample cannot run anything by accident.
 export const SCRIPT_CONFIG_TEMPLATE = `{
-  "default": { "setup": [], "teardown": [] },
+  "default": { "setup": [], "teardown": [], "closeTerminalsOnRemove": true },
   "projects": {
     "/path/to/your/repo": { "setup": ["npm ci"], "teardown": [] }
   }
@@ -25,10 +27,17 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function parseScriptSet(value: unknown, where: string): ScriptSet | string {
-  if (!isRecord(value)) return `${where} must be an object with "setup" and/or "teardown"`;
+  if (!isRecord(value)) return `${where} must be an object with "setup", "teardown" and/or "closeTerminalsOnRemove"`;
   const set: ScriptSet = {};
   for (const [key, entry] of Object.entries(value)) {
-    if (key !== 'setup' && key !== 'teardown') return `${where}: unknown key "${key}" (expected "setup" or "teardown")`;
+    if (key === 'closeTerminalsOnRemove') {
+      if (typeof entry !== 'boolean') return `${where}.closeTerminalsOnRemove must be true or false`;
+      set.closeTerminalsOnRemove = entry;
+      continue;
+    }
+    if (key !== 'setup' && key !== 'teardown') {
+      return `${where}: unknown key "${key}" (expected "setup", "teardown" or "closeTerminalsOnRemove")`;
+    }
     if (!Array.isArray(entry) || entry.some((command) => typeof command !== 'string' || command.trim() === '')) {
       return `${where}.${key} must be a list of non-empty command strings`;
     }
@@ -75,6 +84,10 @@ export function expandHome(path: string, home: string): string {
 
 export function commandsFor(config: ScriptConfig, project: ScriptSet | undefined, phase: ScriptPhase): string[] {
   return project?.[phase] ?? config.defaults[phase] ?? [];
+}
+
+export function closeTerminalsOnRemoveFor(config: ScriptConfig, project: ScriptSet | undefined): boolean {
+  return project?.closeTerminalsOnRemove ?? config.defaults.closeTerminalsOnRemove ?? DEFAULT_CLOSE_TERMINALS_ON_REMOVE;
 }
 
 export function scriptEnv(request: { worktreePath: string; primaryPath: string; branch?: string }): Record<string, string> {

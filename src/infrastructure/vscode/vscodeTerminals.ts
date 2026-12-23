@@ -42,7 +42,7 @@ export class VscodeTerminals implements TerminalOpener, TerminalGateway {
   }
 
   focus(terminalId: string): boolean {
-    const terminal = vscode.window.terminals.find((t) => t.exitStatus === undefined && this.idOf(t) === terminalId);
+    const terminal = this.liveById(terminalId);
     if (!terminal) return false;
     terminal.show(false);
     return true;
@@ -50,6 +50,10 @@ export class VscodeTerminals implements TerminalOpener, TerminalGateway {
 
   count(): number {
     return vscode.window.terminals.length;
+  }
+
+  dispose(terminalId: string): void {
+    this.liveById(terminalId)?.dispose();
   }
 
   onDidChange(listener: () => void): Disposable {
@@ -62,6 +66,10 @@ export class VscodeTerminals implements TerminalOpener, TerminalGateway {
       vscode.window.onDidEndTerminalShellExecution(notify),
     ];
     return { dispose: () => { for (const s of subscriptions) s.dispose(); } };
+  }
+
+  private liveById(terminalId: string): vscode.Terminal | undefined {
+    return vscode.window.terminals.find((t) => t.exitStatus === undefined && this.idOf(t) === terminalId);
   }
 
   private idOf(terminal: vscode.Terminal): string {

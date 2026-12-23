@@ -1,5 +1,5 @@
 import { isRemovable, type Worktree } from '../../domain/worktree';
-import type { GitGateway, WorktreeWriter } from '../ports';
+import type { GitGateway, TerminalGateway, WorktreeWriter } from '../ports';
 import type { BranchOutcome, DeleteBranch } from './deleteBranch';
 import type { RunWorktreeScripts } from './runWorktreeScripts';
 
@@ -37,19 +37,31 @@ export class TeardownFailedError extends Error {
 }
 
 export class RemoveWorktree {
-  constructor(private readonly deps: { writer: WorktreeWriter; git: Pick<GitGateway, 'hasChanges'>; deleteBranch: DeleteBranch; scripts: RunWorktreeScripts }) {}
+  constructor(private readonly deps: {
+    writer: WorktreeWriter;
+    git: Pick<GitGateway, 'hasChanges'>;
+    deleteBranch: DeleteBranch;
+    scripts: RunWorktreeScripts;
+    terminals: Pick<TerminalGateway, 'dispose'>;
+  }) {}
 
   // The branch is only touched once the worktree is gone: git refuses to delete a branch that is checked out.
-  async execute({ repoPath, worktree, label, deleteBranch = false, skipTeardown = false, force = false }: {
+  async execute({ repoPath, worktree, label, deleteBranch = false, skipTeardown = false, force = false, closeTerminals = false, terminalIds = [] }: {
     repoPath: string; worktree: Worktree; label: string; deleteBranch?: boolean; skipTeardown?: boolean;
     // The caller already asked the user about uncommitted changes.
     force?: boolean;
+    closeTerminals?: boolean;
+    terminalIds?: readonly string[];
   }): Promise<RemoveWorktreeResult> {
     if (!isRemovable(worktree)) throw new WorktreeNotRemovableError(worktree.path);
     // The Git extension cannot delete a folder that is already gone; pruning is the right fix.
     if (worktree.prunable) throw new MissingWorktreeError(worktree.path);
     if (!force && (await this.isDirty(worktree))) throw new DirtyWorktreeError(worktree.path);
     if (!skipTeardown) await this.teardown(repoPath, worktree);
+    // Terminals are closed first so none stays pointed at the folder git is about to delete.
+    if (closeTerminals) {
+      for (const id of new Set(terminalIds)) this.deps.terminals.dispose(id);
+    }
     await this.deps.writer.remove(repoPath, worktree.path, label, force);
     if (!deleteBranch || worktree.detached || worktree.branch === undefined) return {};
     return { branch: await this.deps.deleteBranch.execute({ repoPath, branch: worktree.branch, force: false }) };
