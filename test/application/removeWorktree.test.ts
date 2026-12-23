@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { DeleteBranch } from '../../src/application/useCases/deleteBranch';
 import { RunWorktreeScripts } from '../../src/application/useCases/runWorktreeScripts';
 import { DirtyWorktreeError, MissingWorktreeError, RemoveWorktree, TeardownFailedError, WorktreeNotRemovableError } from '../../src/application/useCases/removeWorktree';
-import { FakePaths, FakeScriptConfig, FakeScriptRunner, FakeGit, FakeWriter, MemoryLogger, wt } from '../helpers/fakes';
+import { FakeTerminalGateway, FakePaths, FakeScriptConfig, FakeScriptRunner, FakeGit, FakeWriter, MemoryLogger, wt } from '../helpers/fakes';
 
 function setup() {
   const writer = new FakeWriter();
@@ -11,7 +11,8 @@ function setup() {
   const config = new FakeScriptConfig();
   const runner = new FakeScriptRunner();
   const scripts = new RunWorktreeScripts({ config, runner, paths: new FakePaths(), home: '/home/me', logger: new MemoryLogger() });
-  return { writer, git, config, runner, useCase: new RemoveWorktree({ writer, git, deleteBranch: new DeleteBranch({ git }), scripts }) };
+  const terminals = new FakeTerminalGateway();
+  return { writer, git, config, runner, terminals, useCase: new RemoveWorktree({ writer, git, deleteBranch: new DeleteBranch({ git }), scripts, terminals }) };
 }
 
 describe('RemoveWorktree', () => {
@@ -124,6 +125,69 @@ describe('RemoveWorktree teardown', () => {
     const { runner, useCase } = setup();
     await expect(useCase.execute({ ...remove, worktree: wt('/p/app', { isPrimary: true }) })).rejects.toBeInstanceOf(WorktreeNotRemovableError);
     expect(runner.runs).toEqual([]);
+  });
+});
+
+describe('RemoveWorktree closing terminals', () => {
+  const worktree = wt('/p/wt', { branch: 'feat' });
+  const remove = { repoPath: '/p/app', worktree, label: 'feat' };
+
+  it('disposes all given terminal ids before the writer removes the worktree', async () => {
+    const { writer, terminals, useCase } = setup();
+    let disposedAtRemove: string[] = [];
+    const removeFn = writer.remove.bind(writer);
+    writer.remove = async (...args) => {
+      disposedAtRemove = [...terminals.disposed];
+      await removeFn(...args);
+    };
+    await useCase.execute({ ...remove, terminalIds: ['t1', 't2'] });
+    expect(disposedAtRemove).toEqual(['t1', 't2']);
+    expect(writer.removed).toHaveLength(1);
+  });
+
+  it('disposes a repeated terminal id once', async () => {
+    const { terminals, useCase } = setup();
+    await useCase.execute({ ...remove, terminalIds: ['t1', 't1', 't2'] });
+    expect(terminals.disposed).toEqual(['t1', 't2']);
+  });
+
+  it('does not dispose terminals when no terminal ids are requested', async () => {
+    const { terminals, useCase } = setup();
+    await useCase.execute({ ...remove });
+    await useCase.execute({ ...remove, terminalIds: [] });
+    expect(terminals.disposed).toEqual([]);
+  });
+
+  it('does not dispose terminals when the worktree has uncommitted changes', async () => {
+    const { writer, git, terminals, useCase } = setup();
+    git.dirty.add('/p/wt');
+    await expect(useCase.execute({ ...remove, terminalIds: ['t1'] })).rejects.toBeInstanceOf(DirtyWorktreeError);
+    expect(terminals.disposed).toEqual([]);
+    expect(writer.removed).toEqual([]);
+  });
+
+  it('does not dispose terminals when the teardown fails', async () => {
+    const { writer, config, runner, terminals, useCase } = setup();
+    config.text = JSON.stringify({ default: { teardown: ['false'] } });
+    runner.result = { exitCode: 1 };
+    await expect(useCase.execute({ ...remove, terminalIds: ['t1'] })).rejects.toBeInstanceOf(TeardownFailedError);
+    expect(terminals.disposed).toEqual([]);
+    expect(writer.removed).toEqual([]);
+  });
+
+  it('disposes terminals on a retry without teardown and still removes the worktree', async () => {
+    const { writer, terminals, useCase } = setup();
+    await useCase.execute({ ...remove, skipTeardown: true, terminalIds: ['t1'] });
+    expect(terminals.disposed).toEqual(['t1']);
+    expect(writer.removed).toHaveLength(1);
+  });
+
+  it('disposes terminals when the removal is forced', async () => {
+    const { writer, git, terminals, useCase } = setup();
+    git.dirty.add('/p/wt');
+    await useCase.execute({ ...remove, force: true, terminalIds: ['t1'] });
+    expect(terminals.disposed).toEqual(['t1']);
+    expect(writer.removed).toHaveLength(1);
   });
 });
 

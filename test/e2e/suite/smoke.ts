@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert';
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { spawnSync } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import * as vscode from 'vscode';
 import type { AgentTerminal, ProjectNode, WorktreeNode } from '../../../src/domain/sidebarModel';
@@ -17,6 +17,12 @@ function env(name: string): string {
 }
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+function runGit(args: string[]): Promise<void> {
+  return new Promise((resolve) => {
+    execFile('git', args, { timeout: 10_000, maxBuffer: 1024 * 1024 }, () => resolve());
+  });
+}
 
 async function waitFor<T>(what: string, probe: () => Promise<T | undefined>, timeoutMs = 20_000): Promise<T> {
   const deadline = Date.now() + timeoutMs;
@@ -138,6 +144,55 @@ export const tests: E2eTest[] = [
       assert.deepEqual(result.branch, { branch: 'e2e/new', status: 'deleted' });
       const branches = spawnSync('git', ['-C', main, 'branch', '--list', 'e2e/new'], { encoding: 'utf8' }).stdout.trim();
       assert.equal(branches, '', 'the branch was not deleted');
+    },
+  },
+  {
+    name: 'removing a worktree closes its linked terminals and keeps outside terminals open',
+    fn: async () => {
+      const testApi = await activate();
+      const main = fixtureProject(testApi).project.path;
+      const created = await testApi.createWorktree(main, { kind: 'newBranch', branch: 'e2e/close-terminals', base: 'main' });
+      await testApi.refreshAll();
+      const createdNode = testApi.worktreeNode(created);
+      assert.ok(createdNode?.kind === 'worktree', 'no tree node for the created worktree');
+      const createdTerminals: vscode.Terminal[] = [];
+      let outsideTerminal: vscode.Terminal | undefined;
+      try {
+        const beforeFirst = new Set(vscode.window.terminals);
+        await vscode.commands.executeCommand('worktreeAgents.openTerminal', createdNode);
+        const agentTerminal = await waitFor('the first terminal in the created worktree', async () => vscode.window.terminals.find((t) => !beforeFirst.has(t)));
+        createdTerminals.push(agentTerminal);
+        agentTerminal.sendText(`"${join(env('WA_E2E_FAKEBIN'), 'claude')}" "${env('WA_E2E_HOLD')}"`);
+        await waitFor('a Claude Code agent under the created worktree', async () => {
+          await testApi.refreshAgents();
+          const node = testApi.worktreeNode(created);
+          return node?.kind === 'worktree' && node.worktree.agents.some((a) => a.agentLabel === 'Claude Code') ? true : undefined;
+        });
+
+        const beforeSecond = new Set(vscode.window.terminals);
+        await vscode.commands.executeCommand('worktreeAgents.openTerminal', testApi.worktreeNode(created));
+        const secondTerminal = await waitFor('the second terminal in the created worktree', async () => vscode.window.terminals.find((t) => !beforeSecond.has(t)));
+        createdTerminals.push(secondTerminal);
+
+        const mainNode = testApi.worktreeNode(main);
+        assert.ok(mainNode, 'no tree node for the primary worktree');
+        const beforeOutside = new Set(vscode.window.terminals);
+        await vscode.commands.executeCommand('worktreeAgents.openTerminal', mainNode);
+        outsideTerminal = await waitFor('the outside terminal in the primary worktree', async () => vscode.window.terminals.find((t) => !beforeOutside.has(t)));
+
+        await testApi.removeWorktree(main, created, { deleteBranch: true, closeTerminals: true });
+
+        await waitFor('the created worktree terminals to close', async () =>
+          createdTerminals.every((t) => !vscode.window.terminals.includes(t)) ? true : undefined);
+        assert.ok(outsideTerminal && vscode.window.terminals.includes(outsideTerminal), 'the outside terminal was closed');
+        await waitFor('the created worktree folder to be removed', async () => (existsSync(created) ? undefined : true));
+      } finally {
+        for (const terminal of [...createdTerminals, ...(outsideTerminal ? [outsideTerminal] : [])]) {
+          if (vscode.window.terminals.includes(terminal)) terminal.dispose();
+        }
+        await runGit(['-C', main, 'worktree', 'remove', '--force', created]);
+        await runGit(['-C', main, 'branch', '-D', 'e2e/close-terminals']);
+      }
     },
   },
   {

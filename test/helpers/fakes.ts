@@ -151,6 +151,7 @@ export class FakeCwdResolver implements CwdResolver {
 
 export class FakeTerminalGateway extends Emitter implements TerminalGateway {
   focused: string[] = [];
+  disposed: string[] = [];
   constructor(public terminals: TerminalSnapshot[] = []) { super(); }
   async list(): Promise<TerminalSnapshot[]> { return this.terminals; }
   focus(terminalId: string): boolean {
@@ -158,6 +159,7 @@ export class FakeTerminalGateway extends Emitter implements TerminalGateway {
     return this.terminals.some((t) => t.id === terminalId);
   }
   count(): number { return this.terminals.length; }
+  dispose(terminalId: string): void { this.disposed.push(terminalId); }
 }
 
 export class MemoryLogger implements Logger {

@@ -65,7 +65,13 @@ export interface Settings extends ChangeSource {
 }
 export interface TerminalOpener { open(request: { name: string; cwd: string; location: TerminalLocation }): void }
 export interface TerminalSnapshot { id: string; name: string; shellPid?: number; shellIntegrationCwd?: string; creationCwd?: string }
-export interface TerminalGateway extends ChangeSource { list(): Promise<TerminalSnapshot[]>; focus(terminalId: string): boolean; count(): number }
+export interface TerminalGateway extends ChangeSource {
+  list(): Promise<TerminalSnapshot[]>;
+  focus(terminalId: string): boolean;
+  count(): number;
+  // Closing a terminal that is already gone is a no-op.
+  dispose(terminalId: string): void;
+}
 export interface ProcessSnapshotProvider { snapshot(): Promise<ProcessInfo[]> }
 // Canonical paths; pids that cannot be resolved are omitted.
 // CPU time (user + system) per pid; pids that cannot be read are omitted.

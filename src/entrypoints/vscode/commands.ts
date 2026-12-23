@@ -3,13 +3,15 @@ import { NotAGitRepositoryError } from '../../application/errors';
 import type { GitGateway, Logger, RepoRefs, ScriptConfigSource, Settings } from '../../application/ports';
 import type { AddProject } from '../../application/useCases/addProject';
 import { existingBranchOptions, type CreateWorktree, type CreateWorktreeRequest, type ExistingBranchOption } from '../../application/useCases/createWorktree';
+import type { FindWorktreeTerminals } from '../../application/useCases/findWorktreeTerminals';
 import type { FocusAgentTerminal } from '../../application/useCases/focusAgentTerminal';
 import type { OpenWorktreeTerminal } from '../../application/useCases/openWorktreeTerminal';
+import type { RemovalPolicy } from '../../application/useCases/removalPolicy';
 import type { RemoveProject } from '../../application/useCases/removeProject';
 import type { DeleteBranch } from '../../application/useCases/deleteBranch';
 import type { RemoveWorktree } from '../../application/useCases/removeWorktree';
 import type { RunWorktreeScripts, ScriptsOutcome } from '../../application/useCases/runWorktreeScripts';
-import { SCRIPT_CONFIG_TEMPLATE } from '../../domain/scriptConfig';
+import { WORKTREE_CONFIG_TEMPLATE } from '../../domain/scriptConfig';
 import { worktreeLabel } from '../../domain/worktree';
 import type { ProjectNode } from '../../domain/sidebarModel';
 import { removeWorktreeFlow, type RemovalUi } from './removalFlow';
@@ -24,6 +26,9 @@ export interface CommandDeps {
   removeWorktree: RemoveWorktree;
   deleteBranch: DeleteBranch;
   scripts: RunWorktreeScripts;
+  removalPolicy: RemovalPolicy;
+  findTerminals: Pick<FindWorktreeTerminals, 'execute'>;
+  worktreePaths: () => readonly string[];
   scriptConfig: ScriptConfigSource;
   settings: Pick<Settings, 'deleteBranchOnRemove'>;
   git: Pick<GitGateway, 'listWorktrees' | 'listRefs' | 'validateBranchName'>;
@@ -254,12 +259,16 @@ export function registerCommands(deps: CommandDeps): vscode.Disposable[] {
       }
       await removeWorktreeFlow(
         { ...deps, ui: removalUi, logger },
-        { repoPath: node.project.project.path, worktree: node.worktree.worktree, agentCount: node.worktree.agents.length },
+        {
+          repoPath: node.project.project.path,
+          worktree: node.worktree.worktree,
+          agentTerminalIds: node.worktree.agents.map((a) => a.terminalId),
+        },
       );
     })),
 
     vscode.commands.registerCommand('worktreeAgents.editScripts', guarded(async () => {
-      const path = await deps.scriptConfig.ensureExists(SCRIPT_CONFIG_TEMPLATE);
+      const path = await deps.scriptConfig.ensureExists(WORKTREE_CONFIG_TEMPLATE);
       await vscode.window.showTextDocument(vscode.Uri.file(path));
     })),
 
