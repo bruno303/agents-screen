@@ -8,14 +8,23 @@ const toUri = (path: string): vscode.Uri => ({ fsPath: path }) as unknown as vsc
 
 class FakeRepo implements GitRepositoryApi {
   rootUri: vscode.Uri;
+  readonly values = new Map<string, unknown>();
+  readonly globalState = {
+    get: <T>(key: string): T | undefined => this.values.get(key) as T | undefined,
+  };
   created: unknown[] = [];
+  upstreams: { name: string; upstream: string }[] = [];
   deleted: { path: string; options: unknown }[] = [];
   failure: unknown;
   constructor(root: string) { this.rootUri = toUri(root); }
   async createWorktree(options?: object): Promise<string> {
     if (this.failure) throw this.failure;
     this.created.push(options);
-    return '/p/app.worktrees/feat-x';
+    return (options as { path?: string } | undefined)?.path ?? '/p/app.worktrees/feat-x';
+  }
+  async setBranchUpstream(name: string, upstream: string): Promise<void> {
+    if (this.failure) throw this.failure;
+    this.upstreams.push({ name, upstream });
   }
   async deleteWorktree(path: string, options?: object): Promise<void> {
     if (this.failure) throw this.failure;
@@ -35,8 +44,11 @@ class FakeApi implements GitExtensionApi {
 }
 
 // Identity realpath keeps these tests free of the file system.
-const writerFor = (api: GitExtensionApi | undefined, realpath: (p: string) => Promise<string> = async (p) => p) =>
-  new GitExtensionWorktreeWriter(() => api, toUri, realpath);
+const writerFor = (
+  api: GitExtensionApi | undefined,
+  realpath: (p: string) => Promise<string> = async (p) => p,
+  branchPrefix: (repoPath: string) => string = () => '',
+) => new GitExtensionWorktreeWriter(() => api, toUri, branchPrefix, realpath);
 
 describe('GitExtensionWorktreeWriter', () => {
   it('uses the repository the Git extension already has and passes branch, commitish and noTrack for a new branch', async () => {
@@ -55,10 +67,25 @@ describe('GitExtensionWorktreeWriter', () => {
     expect(repo.created).toEqual([{ path: '/p/app.worktrees/feat-x', commitish: 'feat/x' }]);
   });
 
-  it('creates a tracking branch without noTrack so git sets the upstream', async () => {
+  it('applies git.branchPrefix when deriving the existing-branch path', async () => {
+    const repo = new FakeRepo('/p/app');
+    const path = await writerFor(new FakeApi(repo), undefined, () => 'feat/').create('/p/app', { kind: 'existingBranch', branch: 'feat/x' });
+    expect(path).toBe('/p/app.worktrees/x');
+    expect(repo.created).toEqual([{ path: '/p/app.worktrees/x', commitish: 'feat/x' }]);
+  });
+
+  it('uses the Git extension stored worktree root when present', async () => {
+    const repo = new FakeRepo('/p/app');
+    repo.values.set('worktreeRoot:/p/app', '/custom/wts');
+    await writerFor(new FakeApi(repo)).create('/p/app', { kind: 'existingBranch', branch: 'feat/x' });
+    expect(repo.created).toEqual([{ path: '/custom/wts/feat-x', commitish: 'feat/x' }]);
+  });
+
+  it('creates a tracking branch without noTrack and sets its upstream explicitly', async () => {
     const repo = new FakeRepo('/p/app');
     await writerFor(new FakeApi(repo)).create('/p/app', { kind: 'trackingBranch', branch: 'feat/x', remoteRef: 'origin/feat/x' });
     expect(repo.created).toEqual([{ branch: 'feat/x', commitish: 'origin/feat/x' }]);
+    expect(repo.upstreams).toEqual([{ name: 'feat/x', upstream: 'origin/feat/x' }]);
   });
 
   it('compares roots after realpath', async () => {
@@ -113,11 +140,11 @@ describe('GitExtensionWorktreeWriter', () => {
     expect((failure as Error).message).toBe('Branch "feature" is already checked out in another worktree');
   });
 
-  it('maps WorktreeBranchAlreadyUsed to a generic typed error on remove', async () => {
+  it('keeps the clear WorktreeBranchAlreadyUsed message on remove', async () => {
     const repo = new FakeRepo('/p/app');
     repo.failure = Object.assign(new Error('raw'), { gitErrorCode: 'WorktreeBranchAlreadyUsed' });
     const failure = await writerFor(new FakeApi(repo)).remove('/p/app', '/p/wt', 'x', false).catch((e: unknown) => e);
-    expect(failure).toBeInstanceOf(WorktreeBranchAlreadyUsedError);
+    expect(failure).not.toBeInstanceOf(WorktreeBranchAlreadyUsedError);
     expect((failure as Error).message).toBe('That branch is already checked out in another worktree');
   });
 

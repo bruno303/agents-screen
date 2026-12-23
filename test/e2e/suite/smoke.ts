@@ -180,6 +180,8 @@ export const tests: E2eTest[] = [
       const main = fixtureProject(testApi).project.path;
       let created: string | undefined;
       try {
+        const configured = spawnSync('git', ['-C', main, 'config', 'branch.autoSetupMerge', 'false'], { encoding: 'utf8' });
+        assert.equal(configured.status, 0, configured.stderr);
         created = await testApi.createWorktree(main, { kind: 'trackingBranch', branch: 'e2e-remote', remoteRef: 'origin/e2e-remote' });
         await testApi.refreshAll();
         const createdReal = realpathSync(created);

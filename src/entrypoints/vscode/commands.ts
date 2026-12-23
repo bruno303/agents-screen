@@ -66,6 +66,10 @@ interface ExistingBranchItem extends vscode.QuickPickItem {
   option: ExistingBranchOption;
 }
 
+interface CreateModeItem extends vscode.QuickPickItem {
+  createKind: 'new' | 'existing';
+}
+
 function pathOf(node: TreeNode | undefined): string | undefined {
   if (node?.kind === 'project') return node.project.project.path;
   if (node?.kind === 'worktree') return node.worktree.worktree.path;
@@ -183,17 +187,18 @@ export function registerCommands(deps: CommandDeps): vscode.Disposable[] {
       }
       const repoPath = project.project.path;
 
-      const mode = await vscode.window.showQuickPick(
-        [
-          { label: 'New branch', description: 'Create a new local branch from a base ref' },
-          { label: 'Existing branch', description: 'Check out an existing local or remote branch' },
-        ],
-        { title: 'New worktree', placeHolder: 'How do you want to create the worktree?' },
-      );
+      const modes: CreateModeItem[] = [
+        { label: 'New branch', description: 'Create a new local branch from a base ref', createKind: 'new' },
+        { label: 'Existing branch', description: 'Check out an existing local or remote branch', createKind: 'existing' },
+      ];
+      const mode = await vscode.window.showQuickPick(modes, {
+        title: 'New worktree',
+        placeHolder: 'How do you want to create the worktree?',
+      });
       if (!mode) return;
 
       let request: CreateWorktreeRequest;
-      if (mode.label === 'New branch') {
+      if (mode.createKind === 'new') {
         const branch = await vscode.window.showInputBox({
           title: 'New worktree',
           prompt: 'Name of the new branch',

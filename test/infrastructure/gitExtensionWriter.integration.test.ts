@@ -1,3 +1,4 @@
+import { mkdirSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type * as vscode from 'vscode';
@@ -16,23 +17,34 @@ function track<T extends { dispose: () => void }>(f: T): T {
 
 const toUri = (path: string): vscode.Uri => ({ fsPath: path }) as unknown as vscode.Uri;
 
-// Runs the same `git worktree add` arguments and default path the built-in Git
-// extension uses, without opening a real VS Code window.
+class MemoryMemento {
+  private readonly values = new Map<string, unknown>();
+  set(key: string, value: unknown): void { this.values.set(key, value); }
+  get<T>(key: string): T | undefined { return this.values.get(key) as T | undefined; }
+}
+
+// Runs the same `git worktree add` arguments and path derivation the built-in
+// Git extension uses, without opening a real VS Code window.
 class RealGitRepo implements GitRepositoryApi {
   rootUri: vscode.Uri;
-  constructor(private readonly repoPath: string) {
+  readonly globalState = new MemoryMemento();
+  constructor(private readonly repoPath: string, private readonly branchPrefix = '') {
     this.rootUri = toUri(repoPath);
   }
 
   async createWorktree(options?: { path?: string; commitish?: string; branch?: string; noTrack?: boolean }): Promise<string> {
     const { path, commitish, branch, noTrack } = options ?? {};
-    // The real Git extension only derives a default path when `branch` is set;
-    // without either it fails on normalize(undefined) before running git.
+    // The real Git extension only derives a path when `branch` is set and the
+    // caller did not pass one; without either it fails before running git.
     let target: string;
     if (path !== undefined) {
       target = path;
     } else if (branch !== undefined) {
-      target = join(dirname(this.repoPath), `${basename(this.repoPath)}.worktrees`, branch.replaceAll('/', '-'));
+      const name = branch.startsWith(this.branchPrefix)
+        ? branch.slice(this.branchPrefix.length).replaceAll('/', '-')
+        : branch.replaceAll('/', '-');
+      const storedRoot = this.globalState.get<string>(`worktreeRoot:${this.repoPath}`);
+      target = storedRoot ? join(storedRoot, name) : join(dirname(this.repoPath), `${basename(this.repoPath)}.worktrees`, name);
     } else {
       throw new TypeError('The "path" argument must be of type string. Received undefined');
     }
@@ -42,6 +54,10 @@ class RealGitRepo implements GitRepositoryApi {
     args.push(target, commitish ?? 'HEAD');
     mustGit(args, this.repoPath);
     return target;
+  }
+
+  async setBranchUpstream(name: string, upstream: string): Promise<void> {
+    mustGit(['branch', `--set-upstream-to=${upstream}`, name], this.repoPath);
   }
 
   async deleteWorktree(path: string, options?: { force?: boolean; label?: string }): Promise<void> {
@@ -58,10 +74,11 @@ class RealGitApi implements GitExtensionApi {
   async openRepository(): Promise<GitRepositoryApi | null> { return null; }
 }
 
-function writerFor(f: Fixture): GitExtensionWorktreeWriter {
-  const repo = new RealGitRepo(f.main);
+function setup(f: Fixture, branchPrefix = ''): { repo: RealGitRepo; writer: GitExtensionWorktreeWriter } {
+  const repo = new RealGitRepo(f.main, branchPrefix);
   const api = new RealGitApi(repo);
-  return new GitExtensionWorktreeWriter(() => api, toUri);
+  const writer = new GitExtensionWorktreeWriter(() => api, toUri, () => branchPrefix);
+  return { repo, writer };
 }
 
 function branches(f: Fixture): string[] {
@@ -80,22 +97,56 @@ describe('GitExtensionWorktreeWriter integration', () => {
     mustGit(['branch', 'topic', 'main'], f.main);
     const before = branches(f);
 
-    const created = await writerFor(f).create(f.main, { kind: 'existingBranch', branch: 'topic' });
+    const created = await setup(f).writer.create(f.main, { kind: 'existingBranch', branch: 'topic' });
 
     expect(created).toBe(join(dirname(f.main), `${basename(f.main)}.worktrees`, 'topic'));
     expect(mustGit(['branch', '--show-current'], created).trim()).toBe('topic');
     expect(branches(f)).toEqual(before);
   });
 
+  it('mirrors git.branchPrefix when deriving the existing-branch path', async () => {
+    const f = track(createPrimaryWithLinked());
+    mustGit(['branch', 'feat/x', 'main'], f.main);
+
+    const created = await setup(f, 'feat/').writer.create(f.main, { kind: 'existingBranch', branch: 'feat/x' });
+
+    expect(created).toBe(join(dirname(f.main), `${basename(f.main)}.worktrees`, 'x'));
+    expect(mustGit(['branch', '--show-current'], created).trim()).toBe('feat/x');
+  });
+
+  it('uses the stored worktree root when deriving the existing-branch path', async () => {
+    const f = track(createPrimaryWithLinked());
+    mustGit(['branch', 'topic', 'main'], f.main);
+    const customRoot = join(f.root, 'custom-worktrees');
+    mkdirSync(customRoot);
+    const { repo, writer } = setup(f);
+    repo.globalState.set(`worktreeRoot:${f.main}`, customRoot);
+
+    const created = await writer.create(f.main, { kind: 'existingBranch', branch: 'topic' });
+
+    expect(created).toBe(join(customRoot, 'topic'));
+    expect(mustGit(['branch', '--show-current'], created).trim()).toBe('topic');
+  });
+
   it('creates a local tracking branch from a remote branch and sets its upstream', async () => {
     const f = track(createPrimaryWithLinked());
     addOriginRef(f, 'origin/remote-only');
 
-    const created = await writerFor(f).create(f.main, { kind: 'trackingBranch', branch: 'remote-only', remoteRef: 'origin/remote-only' });
+    const created = await setup(f).writer.create(f.main, { kind: 'trackingBranch', branch: 'remote-only', remoteRef: 'origin/remote-only' });
 
     expect(created).toBe(join(dirname(f.main), `${basename(f.main)}.worktrees`, 'remote-only'));
     expect(mustGit(['branch', '--show-current'], created).trim()).toBe('remote-only');
     expect(mustGit(['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{upstream}'], created).trim()).toBe('origin/remote-only');
     expect(branches(f)).toContain('remote-only');
+  });
+
+  it('sets the upstream even when branch.autoSetupMerge is false', async () => {
+    const f = track(createPrimaryWithLinked());
+    addOriginRef(f, 'origin/remote-only');
+    mustGit(['config', 'branch.autoSetupMerge', 'false'], f.main);
+
+    const created = await setup(f).writer.create(f.main, { kind: 'trackingBranch', branch: 'remote-only', remoteRef: 'origin/remote-only' });
+
+    expect(mustGit(['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{upstream}'], created).trim()).toBe('origin/remote-only');
   });
 });

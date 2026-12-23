@@ -4,7 +4,11 @@ import * as vscode from 'vscode';
 // not depend on the built-in extension's typings.
 export interface GitRepositoryApi {
   rootUri: vscode.Uri;
+  // Runtime-only memento on the Git extension's Repository; the public API has
+  // no getter for the custom worktree destination, so read it defensively.
+  readonly globalState?: { get<T>(key: string): T | undefined };
   createWorktree(options?: { path?: string; commitish?: string; branch?: string; noTrack?: boolean }): Promise<string>;
+  setBranchUpstream(name: string, upstream: string): Promise<void>;
   deleteWorktree(path: string, options?: { force?: boolean; label?: string }): Promise<void>;
 }
 

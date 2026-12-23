@@ -200,6 +200,30 @@ describe('built extension bundle', () => {
     }
   });
 
+  it('routes a remote branch selected in the command to worktree creation', async () => {
+    const fixture = createPrimaryWithLinked();
+    mustGit(['remote', 'add', 'origin', 'https://example.invalid/x.git'], fixture.main);
+    const sha = mustGit(['rev-parse', 'main'], fixture.main).trim();
+    mustGit(['update-ref', 'refs/remotes/origin/remote-only', sha], fixture.main);
+    try {
+      stub.workspaceFolders = [{ uri: { scheme: 'file', fsPath: fixture.main } }];
+      stub.inputs = { mode: 'Existing branch', existingBranch: 'origin/remote-only' };
+      const context = makeContext(EXTENSION_MODE_TEST);
+      const api = bundle.activate(context);
+      await api?.refreshAll();
+
+      const provider = stub.treeViews[0].options.treeDataProvider;
+      const create = stub.commands.get('worktreeAgents.createWorktree') as (node: unknown) => Promise<void>;
+      await create(provider.getChildren()[0]);
+
+      expect(stub.messages.some((m) => m.includes('built-in Git extension is disabled'))).toBe(true);
+      expect(stub.messages.some((m) => m.includes('no branches available'))).toBe(false);
+      disposeAll(context);
+    } finally {
+      fixture.dispose();
+    }
+  });
+
   it('asks for confirmation before removing a worktree and refuses the primary', async () => {
     const fixture = createPrimaryWithLinked();
     try {
