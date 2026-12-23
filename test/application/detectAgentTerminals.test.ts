@@ -22,28 +22,105 @@ function setup(opts: {
 }
 
 describe('DetectAgentTerminals', () => {
-  it('does not take a snapshot when no terminal has a shell pid', async () => {
-    const { uc, processes } = setup({ terminals: [{ id: 't1', name: 'bash' }] });
-    expect((await uc.execute()).detected).toEqual([]);
+  it('lists terminals without a shell pid as others without running ps', async () => {
+    const cwds = new FakeCwdResolver();
+    const processes = new FakeProcessSnapshot([]);
+    const uc = new DetectAgentTerminals({
+      terminals: new FakeTerminalGateway([{ id: 't1', name: 'bash', creationCwd: '/cr' }]),
+      processes, cwds, cpu: new FakeCpuTimeReader(), paths: new FakePaths(), settings: new FakeSettings(), logger: new MemoryLogger(),
+    });
+    const { detected, others } = await uc.execute();
+    expect(detected).toEqual([]);
+    expect(others).toEqual([{ terminalId: 't1', terminalName: 'bash', cwd: '/cr', cwdSource: 'creation-options' }]);
     expect(processes.calls).toBe(0);
+    expect(cwds.calls).toEqual([]);
   });
 
   it('does nothing without terminals', async () => {
     const { uc, processes } = setup({ terminals: [] });
-    expect((await uc.execute()).detected).toEqual([]);
+    const result = await uc.execute();
+    expect(result.detected).toEqual([]);
+    expect(result.others).toEqual([]);
     expect(processes.calls).toBe(0);
   });
 
-  it('skips terminals without a pid but handles others', async () => {
+  it('handles terminals without a pid next to others', async () => {
     const { uc } = setup({
       terminals: [{ id: 'a', name: 'a' }, { id: 'b', name: 'b', shellPid: 10 }],
       processes: [p(10, 1, 'bash'), p(11, 10, 'claude')],
       cwds: [[11, '/w']],
     });
-    const { detected } = await uc.execute();
+    const { detected, others } = await uc.execute();
     expect(detected).toEqual([
       { terminalId: 'b', terminalName: 'b', agentId: 'claude', agentLabel: 'Claude Code', pid: 11, cwd: '/w', cwdSource: 'process' },
     ]);
+    expect(others).toEqual([{ terminalId: 'a', terminalName: 'a', cwdSource: 'none' }]);
+  });
+
+  it('resolves generic terminal cwd by shell pid in the same lookup as the agents', async () => {
+    const { uc, cwds } = setup({
+      terminals: [{ id: 'agent', name: 'agent', shellPid: 10 }, { id: 'shell', name: 'shell', shellPid: 20 }],
+      processes: [p(10, 1, 'zsh'), p(11, 10, 'claude'), p(20, 1, 'zsh')],
+      cwds: [[11, '/w/agent'], [20, '/w/shell']],
+    });
+    const { detected, others } = await uc.execute();
+    expect(cwds.calls).toEqual([[11, 20]]);
+    expect(detected.map((d) => [d.terminalId, d.cwd])).toEqual([['agent', '/w/agent']]);
+    expect(others).toEqual([{ terminalId: 'shell', terminalName: 'shell', cwd: '/w/shell', cwdSource: 'process' }]);
+  });
+
+  it('a terminal with an agent is never also listed as other', async () => {
+    const { uc } = setup({
+      terminals: [{ id: 'a', name: 'a', shellPid: 10 }, { id: 'b', name: 'b', shellPid: 20 }],
+      processes: [p(10, 1, 'zsh'), p(11, 10, 'claude'), p(20, 1, 'zsh')],
+      cwds: [[11, '/w']],
+    });
+    const { detected, others } = await uc.execute();
+    expect(detected.map((d) => d.terminalId)).toEqual(['a']);
+    expect(others.map((o) => o.terminalId)).toEqual(['b']);
+  });
+
+  it('falls back to shell integration and creation options for generic terminals when cwd lookup fails', async () => {
+    const cwds = new FakeCwdResolver();
+    cwds.cwdOf = async () => { throw new Error('lsof failed'); };
+    const logger = new MemoryLogger();
+    const uc = new DetectAgentTerminals({
+      terminals: new FakeTerminalGateway([
+        { id: 'si', name: 'si', shellPid: 10, shellIntegrationCwd: '/si' },
+        { id: 'cr', name: 'cr', shellPid: 20, creationCwd: '/cr' },
+      ]),
+      processes: new FakeProcessSnapshot([p(10, 1, 'zsh'), p(20, 1, 'zsh')]),
+      cwds, cpu: new FakeCpuTimeReader(), paths: new FakePaths({ '/si': '/real/si' }), settings: new FakeSettings(), logger,
+    });
+    const { others } = await uc.execute();
+    expect(others).toEqual([
+      { terminalId: 'si', terminalName: 'si', cwd: '/real/si', cwdSource: 'shell-integration' },
+      { terminalId: 'cr', terminalName: 'cr', cwd: '/cr', cwdSource: 'creation-options' },
+    ]);
+    expect(logger.warns.some((w) => w.includes('lsof failed'))).toBe(true);
+  });
+
+  it('fills the trace cwd for generic terminals', async () => {
+    const { uc } = setup({
+      terminals: [{ id: 'shell', name: 'shell', shellPid: 20 }],
+      processes: [p(20, 1, 'zsh')],
+      cwds: [[20, '/w/shell']],
+    });
+    const { trace } = await uc.execute();
+    expect(trace.terminals[0]).toMatchObject({ id: 'shell', cwd: '/w/shell', cwdSource: 'process', matches: [] });
+  });
+
+  it('does not run cpu lookups when there are no agents', async () => {
+    const cpu = new FakeCpuTimeReader();
+    let lookups = 0;
+    cpu.cpuSecondsOf = async () => { lookups++; return new Map(); };
+    const uc = new DetectAgentTerminals({
+      terminals: new FakeTerminalGateway([{ id: 'a', name: 'a', shellPid: 10 }]),
+      processes: new FakeProcessSnapshot([p(10, 1, 'zsh')]),
+      cwds: new FakeCwdResolver(), cpu, paths: new FakePaths(), settings: new FakeSettings(), logger: new MemoryLogger(),
+    });
+    await uc.execute();
+    expect(lookups).toBe(0);
   });
 
   it('falls back from process cwd to shell integration, creation options, then none', async () => {

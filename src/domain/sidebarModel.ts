@@ -15,9 +15,16 @@ export interface AgentTerminal {
   activity?: AgentActivity;
   cwdSource: 'process' | 'shell-integration' | 'creation-options' | 'none';
 }
-export interface WorktreeNode { worktree: Worktree; agents: AgentTerminal[] }
+// A terminal in a worktree that runs no known agent; listed so the user can find it, never counted.
+export interface GenericTerminal {
+  terminalId: string;
+  terminalName: string;
+  cwd?: string;
+  cwdSource: AgentTerminal['cwdSource'];
+}
+export interface WorktreeNode { worktree: Worktree; agents: AgentTerminal[]; terminals: GenericTerminal[] }
 export interface ProjectNode { project: Project; worktrees: WorktreeNode[]; error?: string }
-export interface SidebarModel { projects: ProjectNode[]; unassigned: AgentTerminal[]; agentCount: number }
+export interface SidebarModel { projects: ProjectNode[]; agentCount: number }
 
 function compareWorktrees(a: Worktree, b: Worktree): number {
   if (a.isPrimary !== b.isPrimary) return a.isPrimary ? -1 : 1;
@@ -27,14 +34,16 @@ function compareWorktrees(a: Worktree, b: Worktree): number {
   return a.path < b.path ? -1 : a.path > b.path ? 1 : 0;
 }
 
+// Terminals outside every listed worktree are dropped, so they never reach the view.
 export function buildSidebarModel(input: {
   projects: { project: Project; worktrees: Worktree[]; error?: string }[];
   agentTerminals: AgentTerminal[];
+  genericTerminals: GenericTerminal[];
 }): SidebarModel {
   const projects: ProjectNode[] = input.projects.map(({ project, worktrees, error }) => {
     const node: ProjectNode = {
       project,
-      worktrees: error ? [] : [...worktrees].sort(compareWorktrees).map((worktree) => ({ worktree, agents: [] })),
+      worktrees: error ? [] : [...worktrees].sort(compareWorktrees).map((worktree) => ({ worktree, agents: [], terminals: [] })),
     };
     if (error) node.error = error;
     return node;
@@ -43,12 +52,17 @@ export function buildSidebarModel(input: {
   // Assign across all projects at once so a linked worktree nested inside
   // another project's checkout wins by longest prefix.
   const allNodes = projects.flatMap((p) => p.worktrees.map((node) => ({ node, realPath: node.worktree.realPath })));
-  const unassigned: AgentTerminal[] = [];
+  let agentCount = 0;
   for (const terminal of input.agentTerminals) {
     const target = terminal.cwd ? assignToWorktree(terminal.cwd, allNodes) : undefined;
-    if (target) target.node.agents.push(terminal);
-    else unassigned.push(terminal);
+    if (!target) continue;
+    target.node.agents.push(terminal);
+    agentCount++;
+  }
+  for (const terminal of input.genericTerminals) {
+    const target = terminal.cwd ? assignToWorktree(terminal.cwd, allNodes) : undefined;
+    target?.node.terminals.push(terminal);
   }
 
-  return { projects, unassigned, agentCount: input.agentTerminals.length };
+  return { projects, agentCount };
 }

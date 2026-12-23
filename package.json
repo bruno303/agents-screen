@@ -128,7 +128,7 @@
       },
       {
         "command": "worktreeAgents.focusTerminal",
-        "title": "Focus Agent Terminal",
+        "title": "Focus Terminal",
         "category": "Worktree Agents",
         "icon": "$(terminal)"
       },

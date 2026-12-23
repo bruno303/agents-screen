@@ -7,11 +7,13 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- Terminals open in a listed worktree that run no agent are listed under that worktree with a terminal icon. Clicking one focuses it. They do not count in the Activity Bar badge.
 - Creating a worktree from an existing branch: choose **Existing branch** to pick a free local branch or a remote branch (which creates a local tracking branch). Branches checked out in another worktree are not offered and are rejected with a clear error.
 - Removing a worktree closes the terminals linked to it before deletion. This is controlled by `closeTerminalsOnRemove` in `scripts.json` `default` and per-project entries (default `true`).
 
 ### Changed
 
+- Agent terminals outside every listed worktree are no longer shown, and the **Other agent terminals** group is removed.
 - Architecture tests now enforce Clean Architecture dependency direction, layer boundaries, infrastructure subpackage boundaries and acyclic runtime imports.
 
 ### Fixed

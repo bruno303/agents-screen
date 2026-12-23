@@ -1,5 +1,5 @@
 import { mergeProjects, type Project, type ProjectSource } from '../domain/project';
-import { buildSidebarModel, type AgentTerminal, type SidebarModel } from '../domain/sidebarModel';
+import { buildSidebarModel, type AgentTerminal, type GenericTerminal, type SidebarModel } from '../domain/sidebarModel';
 import type { Worktree } from '../domain/worktree';
 import { NotAGitRepositoryError } from './errors';
 import type { DetectAgentTerminals, DetectionTrace } from './useCases/detectAgentTerminals';
@@ -10,7 +10,7 @@ const MAX_IN_FLIGHT = 4;
 interface Loaded { project: Project; worktrees: Worktree[]; error?: string }
 
 export class SidebarService implements ChangeSource {
-  private model: SidebarModel = { projects: [], unassigned: [], agentCount: 0 };
+  private model: SidebarModel = { projects: [], agentCount: 0 };
   private serialized = JSON.stringify(this.model);
   private readonly listeners = new Set<() => void>();
   private readonly worktreeRuns = coalesced(() => this.loadWorktrees());
@@ -18,6 +18,7 @@ export class SidebarService implements ChangeSource {
   // Kept apart so a failed refresh of one side never discards the other's last good data.
   private loaded: Loaded[] = [];
   private agents: AgentTerminal[] = [];
+  private others: GenericTerminal[] = [];
   private trace: DetectionTrace | undefined;
 
   constructor(
@@ -77,6 +78,7 @@ export class SidebarService implements ChangeSource {
       const result = await detect.execute();
       this.trace = result.trace;
       this.agents = result.detected;
+      this.others = result.others;
       this.publish();
     } catch (e) {
       // Keep the previous agents: a transient `ps` failure must not blank the view.
@@ -85,7 +87,7 @@ export class SidebarService implements ChangeSource {
   }
 
   private publish(): void {
-    const next = buildSidebarModel({ projects: this.loaded, agentTerminals: this.agents });
+    const next = buildSidebarModel({ projects: this.loaded, agentTerminals: this.agents, genericTerminals: this.others });
     const serialized = JSON.stringify(next);
     if (serialized === this.serialized) return;
     this.model = next;

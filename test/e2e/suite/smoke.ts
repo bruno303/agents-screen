@@ -129,6 +129,60 @@ export const tests: E2eTest[] = [
     },
   },
   {
+    name: 'a terminal without an agent is listed as generic, focusable, and moves to agents while claude runs in it',
+    fn: async () => {
+      const testApi = await activate();
+      const feature = featureWorktree(testApi).worktree;
+      const node = testApi.worktreeNode(feature.path);
+      assert.ok(node, 'no tree node for wt-feature');
+      await testApi.refreshAgents();
+      const known = new Set(featureWorktree(testApi).terminals.map((t) => t.terminalId));
+      const outsideName = `e2e-outside-${Date.now()}`;
+      let genericTerminal: vscode.Terminal | undefined;
+      let outsideTerminal: vscode.Terminal | undefined;
+      try {
+        const beforeOpen = new Set(vscode.window.terminals);
+        await vscode.commands.executeCommand('worktreeAgents.openTerminal', node);
+        genericTerminal = await waitFor('the new terminal in wt-feature', async () => vscode.window.terminals.find((t) => !beforeOpen.has(t)));
+        const row = await waitFor('the generic row for the new terminal', async () => {
+          await testApi.refreshAgents();
+          return featureWorktree(testApi).terminals.find((t) => !known.has(t.terminalId));
+        });
+        assert.equal(featureWorktree(testApi).terminals.filter((t) => t.terminalId === row.terminalId).length, 1, 'the terminal is listed more than once');
+        assert.ok(!featureWorktree(testApi).agents.some((a) => a.terminalId === row.terminalId), 'a plain shell is listed as an agent');
+
+        // Outside every worktree, so it must not appear anywhere in the model.
+        outsideTerminal = vscode.window.createTerminal({ name: outsideName, cwd: env('WA_E2E_FIXTURE') });
+        await outsideTerminal.processId;
+        await testApi.refreshAgents();
+        const listed = testApi.model().projects.flatMap((p) => p.worktrees).flatMap((w) => w.terminals);
+        assert.ok(!listed.some((t) => t.terminalName === outsideName), 'a terminal outside every worktree is listed');
+
+        await vscode.commands.executeCommand('worktreeAgents.focusTerminal', row.terminalId);
+        await waitFor('the generic terminal to be active', async () => (vscode.window.activeTerminal === genericTerminal ? true : undefined), 5_000);
+
+        genericTerminal.sendText(`"${join(env('WA_E2E_FAKEBIN'), 'claude')}" "${env('WA_E2E_HOLD')}"`);
+        await waitFor('the claude agent to take over the terminal', async () => {
+          await testApi.refreshAgents();
+          return claudeAgent(testApi, row.terminalId);
+        });
+        assert.ok(!featureWorktree(testApi).terminals.some((t) => t.terminalId === row.terminalId), 'the agent terminal is still listed as generic');
+
+        genericTerminal.sendText('\u0003', false);
+        await waitFor('the terminal to return to the generic list', async () => {
+          await testApi.refreshAgents();
+          const model = featureWorktree(testApi);
+          const generic = model.terminals.some((t) => t.terminalId === row.terminalId);
+          return generic && !claudeAgent(testApi, row.terminalId) ? true : undefined;
+        });
+      } finally {
+        for (const terminal of [genericTerminal, outsideTerminal]) {
+          if (terminal && vscode.window.terminals.includes(terminal)) terminal.dispose();
+        }
+      }
+    },
+  },
+  {
     name: 'create and remove a worktree through the Git extension',
     fn: async () => {
       const testApi = await activate();

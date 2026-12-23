@@ -1,12 +1,12 @@
 # Worktree Agents
 
-A VS Code extension (Linux and macOS) that approximates Orca's sidebar: several git projects, each with its primary checkout and linked worktrees, and the terminals in which a coding agent (`claude`, `opencode`) is running, listed under the worktree they run in.
+A VS Code extension (Linux and macOS) that approximates Orca's sidebar: several git projects, each with its primary checkout and linked worktrees, and the terminals open in those worktrees, listed under the worktree they run in: a terminal running a coding agent (`claude`, `opencode`) shows as that agent, any other terminal as a plain terminal.
 
 ## Features
 
 - A **Worktree Agents** view in the Activity Bar listing projects and their worktrees (primary first).
 - Projects come from your own list (`Add Project...`) plus the folders of the open workspace.
-- Terminals running `claude` or `opencode` appear under the worktree they run in; clicking one focuses it. The Activity Bar icon shows how many there are.
+- Every terminal whose directory is inside a listed project's worktree appears under that worktree. Terminals running `claude` or `opencode` show as agents; the others have a terminal icon. Clicking one focuses it. The Activity Bar badge counts agents only. Terminals outside every worktree are not shown.
 - **Create** a worktree from the `+` button on a project: choose **New branch** (branch name, then base ref) or **Existing branch** (a free local branch or a remote branch; branches already checked out in a worktree and remote branches that already have a local branch are not offered, and a remote branch creates a local tracking branch). **Remove** linked worktrees from their context menu. Both go through the built-in Git extension, so `git.worktreeIncludeFiles`, `git.worktreeSymlinkFolders` and `runOn: worktreeCreated` tasks apply; the Git extension must be enabled. Removing a worktree with uncommitted changes (untracked files included) asks first, before any teardown runs, and only then forces the removal. Removing a linked worktree closes the terminals linked to it before deletion, controlled by `closeTerminalsOnRemove` in `scripts.json`. The remove prompt can also delete the worktree's local branch (see `worktreeAgents.deleteBranchOnRemove`): git's safe `branch -d` runs first, a branch with unmerged commits is deleted only after a second confirmation (a squash-merged branch looks unmerged to git), and the default branch (`origin/HEAD`, `main`, `master`, `trunk` or `init.defaultBranch`) is always kept.
 - Agent rows carry the agent's logo (Claude Code, OpenCode). Project, worktree and agent icons are colored from the theme. The label turns **green with a `●` badge while the agent is working** and gray while it is idle.
 - **Show Changes** (the diff button on a worktree row) opens a panel beside the editor with the files that worktree changed: status, `+added −removed` per file and in total. Click a file to diff it against HEAD. The panel follows the selected worktree.
@@ -56,7 +56,7 @@ Commands to run after a worktree is created (install dependencies, copy `.env`) 
 
 ## Agent detection
 
-Every few seconds (`worktreeAgents.pollIntervalMs`, at least 1000, only while the window is focused and a terminal exists) the extension takes a `ps` snapshot and looks at the descendants of each terminal's shell. A process is an agent when the basename of its command name or of its first argument equals one of an agent's `processNames` and its first subcommand is not in `ignoreSubcommands` (so `opencode serve` is not a terminal agent), or when its command line matches an `argsPatterns` regular expression. The agent's working directory (`/proc` on Linux, `lsof` on macOS; shell integration or the terminal's creation directory as fallbacks) decides the worktree; the deepest containing worktree wins, and agents outside every worktree are listed under **Other agent terminals**.
+Every few seconds (`worktreeAgents.pollIntervalMs`, at least 1000, only while the window is focused and a terminal exists) the extension takes a `ps` snapshot and looks at the descendants of each terminal's shell. A process is an agent when the basename of its command name or of its first argument equals one of an agent's `processNames` and its first subcommand is not in `ignoreSubcommands` (so `opencode serve` is not a terminal agent), or when its command line matches an `argsPatterns` regular expression. The agent's working directory (`/proc` on Linux, `lsof` on macOS; shell integration or the terminal's creation directory as fallbacks) decides the worktree; the deepest containing worktree wins. Terminals outside every worktree are not shown.
 
 Add a launcher that hides the real binary, for example a Node wrapper, in `settings.json`:
 
@@ -97,7 +97,7 @@ Counts come from `git diff HEAD --numstat`, so staged and unstaged changes are m
 
 ## Troubleshooting
 
-If a terminal running an agent is not listed, run **Worktree Agents: Show Diagnostics** and read the output channel: it shows each terminal's shell pid, the matched processes and where the working directory came from. A launcher that hides the real binary needs an `argsPatterns` entry.
+If a terminal running an agent is not listed, run **Worktree Agents: Show Diagnostics** and read the output channel: it shows each terminal's shell pid, the matched processes and where the working directory came from. A launcher that hides the real binary needs an `argsPatterns` entry. A terminal that is not detected as an agent still appears under its worktree as a plain terminal, so a missing agent shows up there instead of disappearing.
 
 ## Development
 
