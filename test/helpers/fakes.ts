@@ -1,7 +1,7 @@
 import { NotAGitRepositoryError } from '../../src/application/errors';
 import type {
   BranchDeletion, CpuTimeReader, DeleteBranchPolicy, CwdResolver, Disposable, GitGateway, Logger, PathResolver, ProcessSnapshotProvider, ProjectStore, Settings, TerminalGateway,
-  TerminalLocation, TerminalOpener, TerminalSnapshot, WorkspaceFolders, RepoRefs, ScriptConfigSource, ScriptRun, ScriptRunner, WorktreeWriter,
+  TerminalLocation, TerminalOpener, TerminalSnapshot, WorkspaceFolders, RepoRefs, ScriptConfigSource, ScriptRun, ScriptRunner, WorktreeCreation, WorktreeWriter,
 } from '../../src/application/ports';
 import { DEFAULT_AGENTS, type AgentDefinition } from '../../src/domain/agents';
 import type { ProcessInfo } from '../../src/domain/processes';
@@ -75,10 +75,10 @@ export class FakeGit implements GitGateway {
 }
 
 export class FakeWriter implements WorktreeWriter {
-  created: { repoPath: string; branch: string; base: string }[] = [];
+  created: ({ repoPath: string } & WorktreeCreation)[] = [];
   removed: { repoPath: string; worktreePath: string; label: string; force: boolean }[] = [];
   error: Error | undefined;
-  async create(repoPath: string, request: { branch: string; base: string }): Promise<string> {
+  async create(repoPath: string, request: WorktreeCreation): Promise<string> {
     if (this.error) throw this.error;
     this.created.push({ repoPath, ...request });
     return `${repoPath}.worktrees/${request.branch.replaceAll('/', '-')}`;

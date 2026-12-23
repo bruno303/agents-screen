@@ -14,7 +14,7 @@ export interface E2eFixture {
   dispose: () => void;
 }
 
-function git(args: string[], cwd: string): void {
+function git(args: string[], cwd: string): string {
   // Isolated config and a fixed author keep the host's git settings (hooks,
   // signing, default branch) out of the fixture.
   const result = spawnSync('git', ['-c', 'user.email=e2e@example.com', '-c', 'user.name=E2E', ...args], {
@@ -23,6 +23,7 @@ function git(args: string[], cwd: string): void {
     env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null' },
   });
   if (result.status !== 0) throw new Error(`git ${args.join(' ')} failed: ${result.stderr}`);
+  return result.stdout;
 }
 
 export function createE2eFixture(): E2eFixture {
@@ -36,6 +37,11 @@ export function createE2eFixture(): E2eFixture {
   git(['add', '.'], main);
   git(['commit', '-q', '-m', 'init'], main);
   git(['worktree', 'add', '-q', '-b', 'feature', worktree], main);
+  git(['branch', 'e2e-local'], main);
+  // A fake origin whose refs exist locally, so remote-branch flows never touch the network.
+  const sha = git(['rev-parse', 'main'], main).trim();
+  git(['remote', 'add', 'origin', 'https://example.invalid/x.git'], main);
+  git(['update-ref', 'refs/remotes/origin/e2e-remote', sha], main);
 
   // The agent matcher looks at process names, so the fakes are symlinks to
   // node named like the real agents (a uutils `sleep` refuses to be renamed).

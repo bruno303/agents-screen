@@ -1,9 +1,12 @@
 import { realpath as fsRealpath } from 'node:fs/promises';
+import { basename, dirname, join } from 'node:path';
 import type * as vscode from 'vscode';
-import type { WorktreeWriter } from '../../application/ports';
+import { WorktreeBranchAlreadyUsedError } from '../../application/errors';
+import type { WorktreeCreation, WorktreeWriter } from '../../application/ports';
 import type { GitExtensionApi, GitRepositoryApi } from './gitExtension';
 
 const DISABLED_MESSAGE = 'The built-in Git extension is disabled; enable it to create or remove worktrees';
+const WORKTREE_ROOT_STORAGE_KEY = 'worktreeRoot';
 
 // Creating through the Git extension (not `git worktree add`) is what applies
 // git.worktreeIncludeFiles / worktreeSymlinkFolders and the worktreeCreated tasks.
@@ -13,15 +16,38 @@ export class GitExtensionWorktreeWriter implements WorktreeWriter {
   constructor(
     private readonly getApi: () => GitExtensionApi | undefined,
     private readonly toUri: (path: string) => vscode.Uri,
+    private readonly branchPrefix: (repoPath: string) => string = () => '',
     private readonly realpath: (path: string) => Promise<string> = fsRealpath,
   ) {}
 
-  async create(repoPath: string, request: { branch: string; base: string }): Promise<string> {
+  async create(repoPath: string, request: WorktreeCreation): Promise<string> {
     const repository = await this.repositoryFor(repoPath);
     try {
-      return await repository.createWorktree({ branch: request.branch, commitish: request.base, noTrack: true });
+      switch (request.kind) {
+        case 'newBranch':
+          // noTrack keeps a new branch from being tied to the base remote ref.
+          return await repository.createWorktree({ branch: request.branch, commitish: request.base, noTrack: true });
+        case 'existingBranch': {
+          // No branch option: git checks out the existing local branch itself.
+          // The Git extension only derives a default path when `branch` is set,
+          // so mirror its derivation, including branchPrefix and custom root.
+          const path = worktreePathFor(
+            repository,
+            request.branch,
+            this.branchPrefix(repository.rootUri.fsPath),
+          );
+          return await repository.createWorktree({ path, commitish: request.branch });
+        }
+        case 'trackingBranch': {
+          // No noTrack: git creates the local branch tracking the remote ref.
+          const created = await repository.createWorktree({ branch: request.branch, commitish: request.remoteRef });
+          // Git only sets the upstream when branch.autoSetupMerge permits it.
+          await repository.setBranchUpstream(request.branch, request.remoteRef);
+          return created;
+        }
+      }
     } catch (e) {
-      throw translate(e);
+      throw translate(e, request.branch);
     }
   }
 
@@ -58,9 +84,22 @@ export class GitExtensionWorktreeWriter implements WorktreeWriter {
   }
 }
 
-function translate(e: unknown): Error {
+function worktreePathFor(repository: GitRepositoryApi, branch: string, branchPrefix: string): string {
+  const root = repository.rootUri.fsPath;
+  const name = branch.startsWith(branchPrefix)
+    ? branch.slice(branchPrefix.length).replaceAll('/', '-')
+    : branch.replaceAll('/', '-');
+  const storedRoot = repository.globalState?.get<string>(`${WORKTREE_ROOT_STORAGE_KEY}:${root}`);
+  return storedRoot ? join(storedRoot, name) : join(dirname(root), `${basename(root)}.worktrees`, name);
+}
+
+function translate(e: unknown, branch?: string): Error {
   const code = typeof e === 'object' && e !== null ? (e as { gitErrorCode?: unknown }).gitErrorCode : undefined;
   if (code === 'WorktreeAlreadyExists') return new Error('A worktree already exists at that location');
-  if (code === 'WorktreeBranchAlreadyUsed') return new Error('That branch is already checked out in another worktree');
+  if (code === 'WorktreeBranchAlreadyUsed') {
+    return branch === undefined
+      ? new Error('That branch is already checked out in another worktree')
+      : new WorktreeBranchAlreadyUsedError(branch);
+  }
   return e instanceof Error ? e : new Error(String(e));
 }

@@ -13,7 +13,7 @@ import { RunWorktreeScripts } from '../application/useCases/runWorktreeScripts';
 import { RemovalPolicy } from '../application/useCases/removalPolicy';
 import { RemoveProject } from '../application/useCases/removeProject';
 import { RemoveWorktree, type RemoveWorktreeResult } from '../application/useCases/removeWorktree';
-import type { ScriptRun } from '../application/ports';
+import type { ScriptRun, WorktreeCreation } from '../application/ports';
 import type { SidebarModel } from '../domain/sidebarModel';
 import { worktreeLabel } from '../domain/worktree';
 import { FileScriptConfigSource, scriptConfigPath } from '../infrastructure/fs/fileScriptConfigSource';
@@ -47,7 +47,7 @@ export interface TestApi {
   refreshAgents(): Promise<void>;
   model(): SidebarModel;
   worktreeNode(path: string): TreeNode | undefined;
-  createWorktree(repoPath: string, branch: string, base: string): Promise<string>;
+  createWorktree(repoPath: string, request: WorktreeCreation): Promise<string>;
   removeWorktree(repoPath: string, worktreePath: string, options?: { deleteBranch?: boolean; force?: boolean; closeTerminals?: boolean }): Promise<RemoveWorktreeResult>;
   runScript(request: { cwd: string; env: Record<string, string>; commands: string[] }): Promise<ScriptRun>;
 }
@@ -120,7 +120,11 @@ export function activate(context: vscode.ExtensionContext): TestApi | undefined 
   });
   const headContent = vscode.workspace.registerTextDocumentContentProvider(HEAD_SCHEME, new HeadContentProvider(git));
 
-  const writer = new GitExtensionWorktreeWriter(tryGetGitApi, vscode.Uri.file);
+  const writer = new GitExtensionWorktreeWriter(
+    tryGetGitApi,
+    vscode.Uri.file,
+    (repoPath) => vscode.workspace.getConfiguration('git', vscode.Uri.file(repoPath)).get<string>('branchPrefix') ?? '',
+  );
   const createWorktree = new CreateWorktree({ git, writer });
   const deleteBranch = new DeleteBranch({ git });
   const scriptConfig = new FileScriptConfigSource(scriptConfigPath(process.env, homedir()));
@@ -169,7 +173,7 @@ export function activate(context: vscode.ExtensionContext): TestApi | undefined 
     refreshAgents: () => service.refreshAgents(),
     model: () => service.current(),
     worktreeNode: (path) => provider.findWorktree(path),
-    createWorktree: (repoPath, branch, base) => createWorktree.execute({ repoPath, branch, base }),
+    createWorktree: (repoPath, request) => createWorktree.execute({ repoPath, ...request }),
     runScript: (request) => scriptRunner.run({ title: 'E2E script', ...request }),
     removeWorktree: async (repoPath, worktreePath, { deleteBranch = false, force = false, closeTerminals } = {}) => {
       await service.refreshWorktrees();

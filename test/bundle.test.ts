@@ -4,7 +4,8 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { createPrimaryWithLinked } from './helpers/gitFixture';
+import type { WorktreeCreation } from '../src/application/ports';
+import { createPrimaryWithLinked, mustGit } from './helpers/gitFixture';
 
 /**
  * Loads the *built* bundle (dist/extension.js) in a sandbox that provides a
@@ -28,7 +29,7 @@ interface StubState {
   subscriptions: Record<string, Set<unknown> | undefined>;
   executed: { id: string; args: unknown[] }[];
   messages: string[];
-  inputs: { branch?: string; base?: string; confirm?: string };
+  inputs: { branch?: string; base?: string; confirm?: string; mode?: string; existingBranch?: string };
   commands: Map<string, unknown>;
   contexts: Record<string, unknown>;
   workspaceFolders: { uri: { scheme: string; fsPath: string } }[] | undefined;
@@ -39,7 +40,7 @@ interface TestApi {
   refreshAll(): Promise<void>;
   refreshAgents(): Promise<void>;
   worktreeNode(path: string): unknown;
-  createWorktree(repoPath: string, branch: string, base: string): Promise<string>;
+  createWorktree(repoPath: string, request: WorktreeCreation): Promise<string>;
   removeWorktree(repoPath: string, worktreePath: string): Promise<void>;
 }
 
@@ -161,7 +162,7 @@ describe('built extension bundle', () => {
     const fixture = createPrimaryWithLinked();
     try {
       stub.workspaceFolders = [{ uri: { scheme: 'file', fsPath: fixture.main } }];
-      stub.inputs = { branch: 'feat/new', base: 'main' };
+      stub.inputs = { mode: 'New branch', branch: 'feat/new', base: 'main' };
       const context = makeContext(EXTENSION_MODE_TEST);
       const api = bundle.activate(context);
       await api?.refreshAll();
@@ -171,7 +172,52 @@ describe('built extension bundle', () => {
       await create(provider.getChildren()[0]);
 
       expect(stub.messages.some((m) => m.includes('built-in Git extension is disabled'))).toBe(true);
-      await expect(api?.createWorktree(fixture.main, 'feature', 'main')).rejects.toThrow('Branch already exists');
+      await expect(api?.createWorktree(fixture.main, { kind: 'newBranch', branch: 'feature', base: 'main' })).rejects.toThrow('Branch already exists');
+      disposeAll(context);
+    } finally {
+      fixture.dispose();
+    }
+  });
+
+  it('creates from an existing branch without asking for a new branch name', async () => {
+    const fixture = createPrimaryWithLinked();
+    mustGit(['branch', 'e2e-local'], fixture.main);
+    try {
+      stub.workspaceFolders = [{ uri: { scheme: 'file', fsPath: fixture.main } }];
+      stub.inputs = { mode: 'Existing branch', existingBranch: 'e2e-local' };
+      const context = makeContext(EXTENSION_MODE_TEST);
+      const api = bundle.activate(context);
+      await api?.refreshAll();
+
+      const provider = stub.treeViews[0].options.treeDataProvider;
+      const create = stub.commands.get('worktreeAgents.createWorktree') as (node: unknown) => Promise<void>;
+      await create(provider.getChildren()[0]);
+
+      expect(stub.messages.some((m) => m.includes('built-in Git extension is disabled'))).toBe(true);
+      disposeAll(context);
+    } finally {
+      fixture.dispose();
+    }
+  });
+
+  it('routes a remote branch selected in the command to worktree creation', async () => {
+    const fixture = createPrimaryWithLinked();
+    mustGit(['remote', 'add', 'origin', 'https://example.invalid/x.git'], fixture.main);
+    const sha = mustGit(['rev-parse', 'main'], fixture.main).trim();
+    mustGit(['update-ref', 'refs/remotes/origin/remote-only', sha], fixture.main);
+    try {
+      stub.workspaceFolders = [{ uri: { scheme: 'file', fsPath: fixture.main } }];
+      stub.inputs = { mode: 'Existing branch', existingBranch: 'origin/remote-only' };
+      const context = makeContext(EXTENSION_MODE_TEST);
+      const api = bundle.activate(context);
+      await api?.refreshAll();
+
+      const provider = stub.treeViews[0].options.treeDataProvider;
+      const create = stub.commands.get('worktreeAgents.createWorktree') as (node: unknown) => Promise<void>;
+      await create(provider.getChildren()[0]);
+
+      expect(stub.messages.some((m) => m.includes('built-in Git extension is disabled'))).toBe(true);
+      expect(stub.messages.some((m) => m.includes('no branches available'))).toBe(false);
       disposeAll(context);
     } finally {
       fixture.dispose();

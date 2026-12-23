@@ -1,5 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { isDefaultBranch } from '../../src/domain/branch';
+import { isDefaultBranch, localBranchName } from '../../src/domain/branch';
+
+describe('localBranchName', () => {
+  it('strips the remote name up to the first slash', () => {
+    expect(localBranchName('origin/main')).toBe('main');
+    expect(localBranchName('origin/feat/x')).toBe('feat/x');
+  });
+
+  it('returns a ref without a slash unchanged', () => {
+    expect(localBranchName('main')).toBe('main');
+  });
+});
 
 describe('isDefaultBranch', () => {
   it('matches a local default ref', () => {

@@ -4,5 +4,6 @@ dist-e2e/
 *.vsix
 .vscode-test/
 .fixtures/
+.agents/
 .npm-cache/
 npm-debug.log*
