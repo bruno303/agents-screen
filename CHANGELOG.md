@@ -5,6 +5,10 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Creating a worktree from an existing branch: choose **Existing branch** to pick a free local branch or a remote branch (which creates a local tracking branch). Branches checked out in another worktree are not offered and are rejected with a clear error.
+
 ### Changed
 
 - Architecture tests now enforce Clean Architecture dependency direction, layer boundaries, infrastructure subpackage boundaries and acyclic runtime imports.

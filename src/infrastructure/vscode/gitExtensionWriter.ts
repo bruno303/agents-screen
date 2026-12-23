@@ -1,6 +1,8 @@
 import { realpath as fsRealpath } from 'node:fs/promises';
+import { basename, dirname, join } from 'node:path';
 import type * as vscode from 'vscode';
-import type { WorktreeWriter } from '../../application/ports';
+import { WorktreeBranchAlreadyUsedError } from '../../application/errors';
+import type { WorktreeCreation, WorktreeWriter } from '../../application/ports';
 import type { GitExtensionApi, GitRepositoryApi } from './gitExtension';
 
 const DISABLED_MESSAGE = 'The built-in Git extension is disabled; enable it to create or remove worktrees';
@@ -16,12 +18,27 @@ export class GitExtensionWorktreeWriter implements WorktreeWriter {
     private readonly realpath: (path: string) => Promise<string> = fsRealpath,
   ) {}
 
-  async create(repoPath: string, request: { branch: string; base: string }): Promise<string> {
+  async create(repoPath: string, request: WorktreeCreation): Promise<string> {
     const repository = await this.repositoryFor(repoPath);
     try {
-      return await repository.createWorktree({ branch: request.branch, commitish: request.base, noTrack: true });
+      switch (request.kind) {
+        case 'newBranch':
+          // noTrack keeps a new branch from being tied to the base remote ref.
+          return await repository.createWorktree({ branch: request.branch, commitish: request.base, noTrack: true });
+        case 'existingBranch': {
+          // No branch option: git checks out the existing local branch itself.
+          // The Git extension only derives a default path when `branch` is set,
+          // so pass the path it would have derived for a branch of this name.
+          const root = repository.rootUri.fsPath;
+          const path = join(dirname(root), `${basename(root)}.worktrees`, request.branch.replaceAll('/', '-'));
+          return await repository.createWorktree({ path, commitish: request.branch });
+        }
+        case 'trackingBranch':
+          // No noTrack: git creates the local branch tracking the remote ref.
+          return await repository.createWorktree({ branch: request.branch, commitish: request.remoteRef });
+      }
     } catch (e) {
-      throw translate(e);
+      throw translate(e, request.branch);
     }
   }
 
@@ -58,9 +75,9 @@ export class GitExtensionWorktreeWriter implements WorktreeWriter {
   }
 }
 
-function translate(e: unknown): Error {
+function translate(e: unknown, branch?: string): Error {
   const code = typeof e === 'object' && e !== null ? (e as { gitErrorCode?: unknown }).gitErrorCode : undefined;
   if (code === 'WorktreeAlreadyExists') return new Error('A worktree already exists at that location');
-  if (code === 'WorktreeBranchAlreadyUsed') return new Error('That branch is already checked out in another worktree');
+  if (code === 'WorktreeBranchAlreadyUsed') return new WorktreeBranchAlreadyUsedError(branch);
   return e instanceof Error ? e : new Error(String(e));
 }

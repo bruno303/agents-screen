@@ -127,7 +127,7 @@ export const tests: E2eTest[] = [
     fn: async () => {
       const testApi = await activate();
       const main = fixtureProject(testApi).project.path;
-      const created = await testApi.createWorktree(main, 'e2e/new', 'main');
+      const created = await testApi.createWorktree(main, { kind: 'newBranch', branch: 'e2e/new', base: 'main' });
       await testApi.refreshAll();
       const createdReal = realpathSync(created);
       assert.ok(fixtureProject(testApi).worktrees.some((w) => w.worktree.realPath === createdReal), 'created worktree is not listed');
@@ -138,6 +138,65 @@ export const tests: E2eTest[] = [
       assert.deepEqual(result.branch, { branch: 'e2e/new', status: 'deleted' });
       const branches = spawnSync('git', ['-C', main, 'branch', '--list', 'e2e/new'], { encoding: 'utf8' }).stdout.trim();
       assert.equal(branches, '', 'the branch was not deleted');
+    },
+  },
+  {
+    name: 'creating from a branch already checked out in another worktree is rejected',
+    fn: async () => {
+      const testApi = await activate();
+      const main = fixtureProject(testApi).project.path;
+      await assert.rejects(
+        testApi.createWorktree(main, { kind: 'existingBranch', branch: 'feature' }),
+        /already checked out/,
+      );
+    },
+  },
+  {
+    name: 'create and remove a worktree on a free existing local branch',
+    fn: async () => {
+      const testApi = await activate();
+      const main = fixtureProject(testApi).project.path;
+      let created: string | undefined;
+      try {
+        created = await testApi.createWorktree(main, { kind: 'existingBranch', branch: 'e2e-local' });
+        await testApi.refreshAll();
+        const createdReal = realpathSync(created);
+        assert.ok(fixtureProject(testApi).worktrees.some((w) => w.worktree.realPath === createdReal), 'created worktree is not listed');
+        const branch = spawnSync('git', ['-C', created, 'branch', '--show-current'], { encoding: 'utf8' }).stdout.trim();
+        assert.equal(branch, 'e2e-local');
+      } finally {
+        if (created !== undefined && existsSync(created)) {
+          await testApi.removeWorktree(main, created, { deleteBranch: true });
+        }
+        spawnSync('git', ['-C', main, 'branch', '-D', 'e2e-local']);
+        await testApi.refreshAll();
+      }
+    },
+  },
+  {
+    name: 'create and remove a worktree tracking a remote branch',
+    fn: async () => {
+      const testApi = await activate();
+      const main = fixtureProject(testApi).project.path;
+      let created: string | undefined;
+      try {
+        created = await testApi.createWorktree(main, { kind: 'trackingBranch', branch: 'e2e-remote', remoteRef: 'origin/e2e-remote' });
+        await testApi.refreshAll();
+        const createdReal = realpathSync(created);
+        assert.ok(fixtureProject(testApi).worktrees.some((w) => w.worktree.realPath === createdReal), 'created worktree is not listed');
+        const local = spawnSync('git', ['-C', main, 'branch', '--list', 'e2e-remote'], { encoding: 'utf8' }).stdout.trim();
+        assert.ok(local.includes('e2e-remote'), 'the local branch was not created');
+        const branch = spawnSync('git', ['-C', created, 'branch', '--show-current'], { encoding: 'utf8' }).stdout.trim();
+        assert.equal(branch, 'e2e-remote');
+        const upstream = spawnSync('git', ['-C', created, 'rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{upstream}'], { encoding: 'utf8' }).stdout.trim();
+        assert.equal(upstream, 'origin/e2e-remote');
+      } finally {
+        if (created !== undefined && existsSync(created)) {
+          await testApi.removeWorktree(main, created, { deleteBranch: true });
+        }
+        spawnSync('git', ['-C', main, 'branch', '-D', 'e2e-remote']);
+        await testApi.refreshAll();
+      }
     },
   },
   {
@@ -152,7 +211,7 @@ export const tests: E2eTest[] = [
       mkdirSync(configDir, { recursive: true });
       writeFileSync(join(configDir, 'scripts.json'), JSON.stringify({ default: { teardown: [`printf '%s' "$BRANCH" > "${marker}"`] } }));
       try {
-        const created = await testApi.createWorktree(main, 'e2e/dirty', 'main');
+        const created = await testApi.createWorktree(main, { kind: 'newBranch', branch: 'e2e/dirty', base: 'main' });
         writeFileSync(join(created, 'unsaved.txt'), 'work in progress\n');
 
         await assert.rejects(testApi.removeWorktree(main, created), { name: 'DirtyWorktreeError' });

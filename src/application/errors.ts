@@ -18,3 +18,12 @@ export class PrunableWorktreeError extends Error {
     this.name = 'PrunableWorktreeError';
   }
 }
+
+export class WorktreeBranchAlreadyUsedError extends Error {
+  constructor(readonly branch?: string) {
+    super(branch === undefined
+      ? 'That branch is already checked out in another worktree'
+      : `Branch "${branch}" is already checked out in another worktree`);
+    this.name = 'WorktreeBranchAlreadyUsedError';
+  }
+}

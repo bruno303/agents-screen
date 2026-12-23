@@ -30,9 +30,13 @@ export interface WorktreeContents {
   fileAtHead(worktreePath: string, relativePath: string): Promise<string | undefined>;
 }
 export interface RepoRefs { localBranches: string[]; remoteBranches: string[]; defaultRef?: string }
+export type WorktreeCreation =
+  | { kind: 'newBranch'; branch: string; base: string }
+  | { kind: 'existingBranch'; branch: string }
+  | { kind: 'trackingBranch'; branch: string; remoteRef: string };
 export interface WorktreeWriter {
   // Resolves to the path of the created worktree.
-  create(repoPath: string, request: { branch: string; base: string }): Promise<string>;
+  create(repoPath: string, request: WorktreeCreation): Promise<string>;
   // Without `force` the Git extension asks about a dirty worktree itself; with it the caller has already asked.
   remove(repoPath: string, worktreePath: string, label: string, force: boolean): Promise<void>;
 }
