@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { closeTerminalsOnRemoveFor, commandsFor, DEFAULT_CLOSE_TERMINALS_ON_REMOVE, expandHome, parseWorktreeConfig, scriptEnv, scriptFile, WORKTREE_CONFIG_TEMPLATE, type WorktreeConfig } from '../../src/domain/scriptConfig';
+import { closeTerminalsOnRemoveFor, commandsFor, DEFAULT_CLOSE_TERMINALS_ON_REMOVE, DEFAULT_MAXIMIZE_PANEL_ON_OPEN, expandHome, maximizePanelOnOpenFor, parseWorktreeConfig, scriptEnv, scriptFile, WORKTREE_CONFIG_TEMPLATE, type WorktreeConfig } from '../../src/domain/scriptConfig';
 
 function parsed(value: unknown): WorktreeConfig {
   const result = parseWorktreeConfig(JSON.stringify(value));
@@ -29,10 +29,17 @@ describe('parseWorktreeConfig', () => {
     expect(config.projects).toEqual([{ path: '/r', config: { closeTerminalsOnRemove: true } }]);
   });
 
-  it('ships a template with closeTerminalsOnRemove in default', () => {
+  it('ships a template with closeTerminalsOnRemove and maximizePanelOnOpen in default', () => {
     const config = parsed(JSON.parse(WORKTREE_CONFIG_TEMPLATE));
-    expect(config.defaults).toEqual({ setup: [], teardown: [], closeTerminalsOnRemove: true });
+    expect(config.defaults).toEqual({ setup: [], teardown: [], closeTerminalsOnRemove: true, maximizePanelOnOpen: false });
     expect(WORKTREE_CONFIG_TEMPLATE).toContain('"closeTerminalsOnRemove": true');
+    expect(WORKTREE_CONFIG_TEMPLATE).toContain('"maximizePanelOnOpen": false');
+  });
+
+  it('reads maximizePanelOnOpen for default and projects', () => {
+    const config = parsed({ default: { maximizePanelOnOpen: true }, projects: { '/r': { maximizePanelOnOpen: false } } });
+    expect(config.defaults.maximizePanelOnOpen).toBe(true);
+    expect(config.projects).toEqual([{ path: '/r', config: { maximizePanelOnOpen: false } }]);
   });
 
   it.each([
@@ -43,6 +50,9 @@ describe('parseWorktreeConfig', () => {
     ['a string instead of a list', '{"default":{"setup":"npm ci"}}', '"default".setup must be a list'],
     ['a non-boolean default switch', '{"default":{"closeTerminalsOnRemove":"yes"}}', '"default".closeTerminalsOnRemove must be true or false'],
     ['a non-boolean project switch', '{"projects":{"/r":{"closeTerminalsOnRemove":1}}}', '"projects"."/r".closeTerminalsOnRemove must be true or false'],
+    ['a non-boolean maximize switch', '{"default":{"maximizePanelOnOpen":"yes"}}', '"default".maximizePanelOnOpen must be true or false'],
+    ['a non-boolean project maximize switch', '{"projects":{"/r":{"maximizePanelOnOpen":0}}}', '"projects"."/r".maximizePanelOnOpen must be true or false'],
+    ['an unknown key in the allowed list hint', '{"default":{"maximize":true}}', 'expected "setup", "teardown", "closeTerminalsOnRemove" or "maximizePanelOnOpen"'],
     ['an empty command', '{"default":{"setup":["  "]}}', 'non-empty command strings'],
     ['projects as a list', '{"projects":[]}', '"projects" must be an object'],
     ['a project that is not an object', '{"projects":{"/r":["a"]}}', '"projects"."/r"'],
@@ -82,6 +92,24 @@ describe('closeTerminalsOnRemoveFor', () => {
 
   it('falls back to true when both omit it', () => {
     expect(closeTerminalsOnRemoveFor(parsed({}), undefined)).toBe(true);
+  });
+});
+
+describe('maximizePanelOnOpenFor', () => {
+  it('prefers the project value over the default and the built-in false', () => {
+    const config = parsed({ default: { maximizePanelOnOpen: false } });
+    expect(DEFAULT_MAXIMIZE_PANEL_ON_OPEN).toBe(false);
+    expect(maximizePanelOnOpenFor(parsed({ default: { maximizePanelOnOpen: false } }), { maximizePanelOnOpen: true })).toBe(true);
+    expect(maximizePanelOnOpenFor(parsed({ default: { maximizePanelOnOpen: true } }), { maximizePanelOnOpen: false })).toBe(false);
+    expect(maximizePanelOnOpenFor(config, { maximizePanelOnOpen: false })).toBe(false);
+  });
+
+  it('falls back to the default when the project omits it', () => {
+    expect(maximizePanelOnOpenFor(parsed({ default: { maximizePanelOnOpen: true } }), {})).toBe(true);
+  });
+
+  it('falls back to false when both omit it', () => {
+    expect(maximizePanelOnOpenFor(parsed({}), undefined)).toBe(false);
   });
 });
 

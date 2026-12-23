@@ -64,6 +64,80 @@ function claudeAgent(testApi: TestApi, terminalId: string): AgentTerminal | unde
   return featureWorktree(testApi).agents.find((a) => a.agentLabel === 'Claude Code' && a.terminalId === terminalId);
 }
 
+function scriptsConfigPath(): string {
+  return join(env('XDG_CONFIG_HOME'), 'worktree-agents', 'scripts.json');
+}
+
+function writeScriptsConfig(config: object): void {
+  mkdirSync(join(env('XDG_CONFIG_HOME'), 'worktree-agents'), { recursive: true });
+  writeFileSync(scriptsConfigPath(), JSON.stringify(config));
+}
+
+let rowsSeq = 0;
+
+// There is no API for the panel size. The pty size of a terminal follows the panel, so `stty size` reports it.
+// Resizes are asynchronous: the command is re-sent every second until the marker file shows up.
+async function rowsOf(terminal: vscode.Terminal): Promise<number> {
+  const marker = join(env('WA_E2E_FIXTURE'), `rows-${++rowsSeq}`);
+  const deadline = Date.now() + 15_000;
+  while (Date.now() < deadline) {
+    terminal.sendText(`stty size > "${marker}"`);
+    const until = Date.now() + 1_000;
+    while (Date.now() < until) {
+      const text = existsSync(marker) ? readFileSync(marker, 'utf8').trim() : '';
+      if (text !== '') {
+        rmSync(marker, { force: true });
+        const rows = Number(text.split(/\s+/)[0]);
+        assert.ok(Number.isInteger(rows) && rows > 0, `unexpected stty output: ${text}`);
+        return rows;
+      }
+      await sleep(100);
+    }
+  }
+  throw new Error('Timed out measuring the terminal rows');
+}
+
+// Leaves the panel visible and not maximized, then returns its height as measured from a reference terminal.
+async function restoredRows(reference: vscode.Terminal): Promise<number> {
+  await vscode.commands.executeCommand('workbench.action.closePanel');
+  await vscode.commands.executeCommand('workbench.action.toggleMaximizedPanel');
+  await vscode.commands.executeCommand('workbench.action.toggleMaximizedPanel');
+  await sleep(1500);
+  return rowsOf(reference);
+}
+
+function createReference(): vscode.Terminal {
+  return vscode.window.createTerminal({ name: 'maximize e2e reference', location: vscode.TerminalLocation.Panel });
+}
+
+async function waitForMaximized(terminal: vscode.Terminal, small: number): Promise<number> {
+  return waitFor('the panel to be maximized', async () => {
+    const rows = await rowsOf(terminal);
+    return rows >= small + 10 ? rows : undefined;
+  }, 30_000);
+}
+
+// Opens from the wt-feature row, the same way a user clicks the terminal button. Concurrent opens
+// are fired together, so the new terminals are counted rather than matched one command at a time.
+async function openFromView(testApi: TestApi, count = 1): Promise<vscode.Terminal[]> {
+  const node = testApi.worktreeNode(featureWorktree(testApi).worktree.path);
+  assert.ok(node, 'no tree node for wt-feature');
+  const before = new Set(vscode.window.terminals);
+  await Promise.all(Array.from({ length: count }, () => vscode.commands.executeCommand('worktreeAgents.openTerminal', node)));
+  return waitFor('the opened terminals', async () => {
+    const fresh = vscode.window.terminals.filter((t) => !before.has(t));
+    return fresh.length >= count ? fresh : undefined;
+  });
+}
+
+async function cleanupMaximize(terminals: vscode.Terminal[]): Promise<void> {
+  for (const terminal of terminals) {
+    if (vscode.window.terminals.includes(terminal)) terminal.dispose();
+  }
+  rmSync(scriptsConfigPath(), { force: true });
+  await vscode.workspace.getConfiguration('worktreeAgents').update('terminalLocation', undefined, vscode.ConfigurationTarget.Global);
+}
+
 export const tests: E2eTest[] = [
   {
     name: 'every contributed command is registered',
@@ -342,6 +416,174 @@ export const tests: E2eTest[] = [
       } finally {
         rmSync(weird, { recursive: true, force: true });
         rmSync(marker, { force: true });
+      }
+    },
+  },
+  {
+    name: 'opening from the view does not maximize the panel without maximizePanelOnOpen',
+    fn: async () => {
+      const testApi = await activate();
+      const reference = createReference();
+      const created = [reference];
+      try {
+        const small = await restoredRows(reference);
+        const [opened] = await openFromView(testApi);
+        created.push(opened);
+        await sleep(2000);
+        const rows = await rowsOf(opened);
+        assert.ok(rows <= small + 3, `the panel grew to ${rows} rows (small is ${small})`);
+      } finally {
+        await cleanupMaximize(created);
+      }
+    },
+  },
+  {
+    name: 'with default true, opening from the view maximizes a restored panel',
+    fn: async () => {
+      const testApi = await activate();
+      const reference = createReference();
+      const created = [reference];
+      try {
+        writeScriptsConfig({ default: { maximizePanelOnOpen: true } });
+        const small = await restoredRows(reference);
+        const [opened] = await openFromView(testApi);
+        created.push(opened);
+        await waitForMaximized(opened, small);
+      } finally {
+        await cleanupMaximize(created);
+      }
+    },
+  },
+  {
+    name: 'opening another terminal while the panel is maximized keeps it maximized',
+    fn: async () => {
+      const testApi = await activate();
+      const reference = createReference();
+      const created = [reference];
+      try {
+        writeScriptsConfig({ default: { maximizePanelOnOpen: true } });
+        const small = await restoredRows(reference);
+        const [first] = await openFromView(testApi);
+        created.push(first);
+        await waitForMaximized(first, small);
+
+        const [second] = await openFromView(testApi);
+        created.push(second);
+        await waitForMaximized(second, small);
+        await sleep(2000);
+        const rows = await rowsOf(second);
+        assert.ok(rows >= small + 10, `the second open toggled the panel back to ${rows} rows (small is ${small})`);
+      } finally {
+        await cleanupMaximize(created);
+      }
+    },
+  },
+  {
+    name: 'with default true, opening from the view maximizes the panel when it was closed',
+    fn: async () => {
+      const testApi = await activate();
+      const reference = createReference();
+      const created = [reference];
+      try {
+        writeScriptsConfig({ default: { maximizePanelOnOpen: true } });
+        const small = await restoredRows(reference);
+        await vscode.commands.executeCommand('workbench.action.closePanel');
+        await sleep(1000);
+        const [opened] = await openFromView(testApi);
+        created.push(opened);
+        await waitForMaximized(opened, small);
+      } finally {
+        await cleanupMaximize(created);
+      }
+    },
+  },
+  {
+    name: 'focusing an existing agent terminal does not maximize the panel',
+    fn: async () => {
+      const testApi = await activate();
+      const reference = createReference();
+      const created = [reference];
+      try {
+        // Started without the option, so the agent exists before the setting is turned on.
+        const [opened] = await openFromView(testApi);
+        created.push(opened);
+        opened.sendText(`"${join(env('WA_E2E_FAKEBIN'), 'claude')}" "${env('WA_E2E_HOLD')}"`);
+        const agent = await waitFor('a Claude Code agent under wt-feature', async () => {
+          await testApi.refreshAgents();
+          return featureWorktree(testApi).agents.find((a) => a.agentLabel === 'Claude Code');
+        });
+
+        writeScriptsConfig({ default: { maximizePanelOnOpen: true } });
+        const small = await restoredRows(reference);
+        await vscode.commands.executeCommand('worktreeAgents.focusTerminal', agent.terminalId);
+        await sleep(2000);
+        const rows = await rowsOf(reference);
+        assert.ok(rows <= small + 3, `focusing the agent grew the panel to ${rows} rows (small is ${small})`);
+        opened.sendText('\u0003', false);
+      } finally {
+        await cleanupMaximize(created);
+      }
+    },
+  },
+  {
+    name: 'a project set to false overrides default true',
+    fn: async () => {
+      const testApi = await activate();
+      const reference = createReference();
+      const created = [reference];
+      try {
+        const main = realpathSync(join(env('WA_E2E_FIXTURE'), 'main'));
+        writeScriptsConfig({ default: { maximizePanelOnOpen: true }, projects: { [main]: { maximizePanelOnOpen: false } } });
+        const small = await restoredRows(reference);
+        const [opened] = await openFromView(testApi);
+        created.push(opened);
+        await sleep(2000);
+        const rows = await rowsOf(opened);
+        assert.ok(rows <= small + 3, `the panel grew to ${rows} rows (small is ${small})`);
+      } finally {
+        await cleanupMaximize(created);
+      }
+    },
+  },
+  {
+    name: 'with terminalLocation editor the panel is not maximized',
+    fn: async () => {
+      const testApi = await activate();
+      const reference = createReference();
+      const created = [reference];
+      try {
+        await vscode.workspace.getConfiguration('worktreeAgents').update('terminalLocation', 'editor', vscode.ConfigurationTarget.Global);
+        writeScriptsConfig({ default: { maximizePanelOnOpen: true } });
+        const small = await restoredRows(reference);
+        const [opened] = await openFromView(testApi);
+        created.push(opened);
+        assert.equal((opened.creationOptions as vscode.TerminalOptions).location, vscode.TerminalLocation.Editor);
+        await sleep(2000);
+        const rows = await rowsOf(reference);
+        assert.ok(rows <= small + 3, `the panel grew to ${rows} rows (small is ${small})`);
+      } finally {
+        await cleanupMaximize(created);
+      }
+    },
+  },
+  {
+    name: 'two concurrent opens leave the panel maximized',
+    fn: async () => {
+      const testApi = await activate();
+      const reference = createReference();
+      const created = [reference];
+      try {
+        writeScriptsConfig({ default: { maximizePanelOnOpen: true } });
+        const small = await restoredRows(reference);
+        const opened = await openFromView(testApi, 2);
+        created.push(...opened);
+        const last = opened[opened.length - 1];
+        await waitForMaximized(last, small);
+        await sleep(2000);
+        const rows = await rowsOf(last);
+        assert.ok(rows >= small + 10, `the panel ended at ${rows} rows after two opens (small is ${small})`);
+      } finally {
+        await cleanupMaximize(created);
       }
     },
   },

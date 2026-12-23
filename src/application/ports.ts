@@ -63,7 +63,7 @@ export interface Settings extends ChangeSource {
   pollIntervalMs(): number;
   deleteBranchOnRemove(): DeleteBranchPolicy;
 }
-export interface TerminalOpener { open(request: { name: string; cwd: string; location: TerminalLocation }): void }
+export interface TerminalOpener { open(request: { name: string; cwd: string; location: TerminalLocation; maximizePanel: boolean }): Promise<void> }
 export interface TerminalSnapshot { id: string; name: string; shellPid?: number; shellIntegrationCwd?: string; creationCwd?: string }
 export interface TerminalGateway extends ChangeSource {
   list(): Promise<TerminalSnapshot[]>;
