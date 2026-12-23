@@ -2,6 +2,7 @@ import type { GitGateway, Logger, Settings } from '../../application/ports';
 import type { BranchOutcome, DeleteBranch } from '../../application/useCases/deleteBranch';
 import type { FindWorktreeTerminals } from '../../application/useCases/findWorktreeTerminals';
 import { DirtyWorktreeError, TeardownFailedError, type RemoveWorktree, type RemoveWorktreeResult } from '../../application/useCases/removeWorktree';
+import type { RemovalPolicy } from '../../application/useCases/removalPolicy';
 import type { RunWorktreeScripts } from '../../application/useCases/runWorktreeScripts';
 import { isDefaultBranch } from '../../domain/branch';
 import { worktreeLabel, type Worktree } from '../../domain/worktree';
@@ -25,8 +26,10 @@ export interface RemovalUi {
 export interface RemovalDeps {
   removeWorktree: Pick<RemoveWorktree, 'execute'>;
   deleteBranch: Pick<DeleteBranch, 'execute'>;
-  scripts: Pick<RunWorktreeScripts, 'count' | 'closeTerminalsOnRemove'>;
+  scripts: Pick<RunWorktreeScripts, 'count'>;
+  removalPolicy: Pick<RemovalPolicy, 'closeTerminalsOnRemove'>;
   findTerminals: Pick<FindWorktreeTerminals, 'execute'>;
+  worktreePaths: () => readonly string[];
   git: Pick<GitGateway, 'listRefs'>;
   settings: Pick<Settings, 'deleteBranchOnRemove'>;
   ui: RemovalUi;
@@ -58,9 +61,11 @@ export async function removeWorktreeFlow(
   const policy = deps.settings.deleteBranchOnRemove();
   const keepsBranch = branch !== undefined && (await isProtected(deps, repoPath, branch));
   const teardownCount = await deps.scripts.count('teardown', repoPath);
-  const closeTerminals = await deps.scripts.closeTerminalsOnRemove(repoPath);
-  const found = await deps.findTerminals.execute(worktree.realPath);
-  const terminalIds = [...new Set([...found, ...agentTerminalIds])];
+  const closeTerminals = await deps.removalPolicy.closeTerminalsOnRemove(repoPath);
+  const terminalIds = await deps.findTerminals.execute(worktree.realPath, {
+    knownWorktreePaths: deps.worktreePaths(),
+    agentTerminalIds,
+  });
 
   const offerBranchButton = branch !== undefined && !keepsBranch && policy === 'ask';
   const choice = await ui.confirm({
@@ -77,13 +82,14 @@ export async function removeWorktreeFlow(
   });
   if (choice === undefined) return;
   const deleteBranch = branch !== undefined && (choice === REMOVE_WITH_BRANCH || policy === 'always');
+  const idsToClose = closeTerminals ? terminalIds : [];
 
   let skipTeardown = false;
   let force = false;
   let result: RemoveWorktreeResult;
   for (;;) {
     try {
-      result = await deps.removeWorktree.execute({ repoPath, worktree, label, deleteBranch, skipTeardown, force, closeTerminals, terminalIds });
+      result = await deps.removeWorktree.execute({ repoPath, worktree, label, deleteBranch, skipTeardown, force, terminalIds: idsToClose });
       break;
     } catch (e) {
       // Both are raised before anything is removed, so a retry only has to add what the user agreed to.

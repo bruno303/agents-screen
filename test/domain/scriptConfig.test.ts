@@ -3,36 +3,36 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { closeTerminalsOnRemoveFor, commandsFor, DEFAULT_CLOSE_TERMINALS_ON_REMOVE, expandHome, parseScriptConfig, scriptEnv, scriptFile, SCRIPT_CONFIG_TEMPLATE, type ScriptConfig } from '../../src/domain/scriptConfig';
+import { closeTerminalsOnRemoveFor, commandsFor, DEFAULT_CLOSE_TERMINALS_ON_REMOVE, expandHome, parseWorktreeConfig, scriptEnv, scriptFile, WORKTREE_CONFIG_TEMPLATE, type WorktreeConfig } from '../../src/domain/scriptConfig';
 
-function parsed(value: unknown): ScriptConfig {
-  const result = parseScriptConfig(JSON.stringify(value));
+function parsed(value: unknown): WorktreeConfig {
+  const result = parseWorktreeConfig(JSON.stringify(value));
   if ('error' in result) throw new Error(result.error);
   return result.config;
 }
 
-describe('parseScriptConfig', () => {
+describe('parseWorktreeConfig', () => {
   it('reads defaults and per-project phases', () => {
     const config = parsed({ $schema: 'x', default: { setup: ['a'] }, projects: { '/r': { teardown: ['b', 'c'] } } });
     expect(config.defaults).toEqual({ setup: ['a'] });
-    expect(config.projects).toEqual([{ path: '/r', scripts: { teardown: ['b', 'c'] } }]);
+    expect(config.projects).toEqual([{ path: '/r', config: { teardown: ['b', 'c'] } }]);
   });
 
   it('accepts an empty object and the shipped template', () => {
     expect(parsed({})).toEqual({ defaults: {}, projects: [] });
-    expect('config' in parseScriptConfig(SCRIPT_CONFIG_TEMPLATE)).toBe(true);
+    expect('config' in parseWorktreeConfig(WORKTREE_CONFIG_TEMPLATE)).toBe(true);
   });
 
   it('reads closeTerminalsOnRemove for default and projects', () => {
     const config = parsed({ default: { closeTerminalsOnRemove: false }, projects: { '/r': { closeTerminalsOnRemove: true } } });
     expect(config.defaults.closeTerminalsOnRemove).toBe(false);
-    expect(config.projects).toEqual([{ path: '/r', scripts: { closeTerminalsOnRemove: true } }]);
+    expect(config.projects).toEqual([{ path: '/r', config: { closeTerminalsOnRemove: true } }]);
   });
 
   it('ships a template with closeTerminalsOnRemove in default', () => {
-    const config = parsed(JSON.parse(SCRIPT_CONFIG_TEMPLATE));
+    const config = parsed(JSON.parse(WORKTREE_CONFIG_TEMPLATE));
     expect(config.defaults).toEqual({ setup: [], teardown: [], closeTerminalsOnRemove: true });
-    expect(SCRIPT_CONFIG_TEMPLATE).toContain('"closeTerminalsOnRemove": true');
+    expect(WORKTREE_CONFIG_TEMPLATE).toContain('"closeTerminalsOnRemove": true');
   });
 
   it.each([
@@ -47,7 +47,7 @@ describe('parseScriptConfig', () => {
     ['projects as a list', '{"projects":[]}', '"projects" must be an object'],
     ['a project that is not an object', '{"projects":{"/r":["a"]}}', '"projects"."/r"'],
   ])('rejects %s', (_name, text, message) => {
-    const result = parseScriptConfig(text);
+    const result = parseWorktreeConfig(text);
     expect('error' in result && result.error).toContain(message);
   });
 });

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { DeleteBranchPolicy } from '../../src/application/ports';
 import { DeleteBranch } from '../../src/application/useCases/deleteBranch';
 import { FindWorktreeTerminals } from '../../src/application/useCases/findWorktreeTerminals';
+import { RemovalPolicy } from '../../src/application/useCases/removalPolicy';
 import { RemoveWorktree } from '../../src/application/useCases/removeWorktree';
 import { RunWorktreeScripts } from '../../src/application/useCases/runWorktreeScripts';
 import {
@@ -37,6 +38,7 @@ function setup(answers: (string | undefined)[], policy: DeleteBranchPolicy = 'as
   const logger = new MemoryLogger();
   const paths = new FakePaths();
   const scripts = new RunWorktreeScripts({ config, runner, paths, home: '/home/me', logger });
+  const removalPolicy = new RemovalPolicy({ config, paths, home: '/home/me' });
   const deleteBranch = new DeleteBranch({ git });
   const terminals = new FakeTerminalGateway();
   const cwds = new FakeCwdResolver();
@@ -45,13 +47,14 @@ function setup(answers: (string | undefined)[], policy: DeleteBranchPolicy = 'as
   const settings = new FakeSettings();
   settings.deletePolicy = policy;
   const ui = new ScriptedUi(answers);
+  const worktreePaths = ['/p/wt'];
   let refreshed = 0;
   const run = ({ branch = 'feat', agentTerminalIds = [] }: { branch?: string; agentTerminalIds?: readonly string[] } = {}) =>
     removeWorktreeFlow(
-      { removeWorktree, deleteBranch, scripts, findTerminals, git, settings, ui, logger, refreshWorktrees: async () => { refreshed++; } },
+      { removeWorktree, deleteBranch, scripts, removalPolicy, findTerminals, worktreePaths: () => worktreePaths, git, settings, ui, logger, refreshWorktrees: async () => { refreshed++; } },
       { repoPath: '/p/app', worktree: wt('/p/wt', { branch }), agentTerminalIds },
     );
-  return { writer, git, config, runner, ui, terminals, cwds, paths, run, refreshed: () => refreshed };
+  return { writer, git, config, runner, ui, terminals, cwds, paths, worktreePaths, run, refreshed: () => refreshed };
 }
 
 const failingTeardown = JSON.stringify({ default: { teardown: ['false'] } });
@@ -162,6 +165,20 @@ describe('removeWorktreeFlow', () => {
       expect(ui.prompts[0]?.detail).not.toContain('will not be closed');
       expect(writer.removed).toHaveLength(1);
       expect(terminals.disposed).toEqual(['linked', 'shared', 'agent']);
+    });
+
+    it('does not close a terminal that belongs to a nested worktree', async () => {
+      const { terminals, cwds, ui, worktreePaths, run } = setup([REMOVE]);
+      worktreePaths.push('/p/wt/nested');
+      terminals.terminals = [
+        { id: 'outer', name: 'a', shellPid: 10 },
+        { id: 'inner', name: 'b', shellPid: 11 },
+      ];
+      cwds.cwds.set(10, '/p/wt/sub');
+      cwds.cwds.set(11, '/p/wt/nested');
+      await run();
+      expect(ui.prompts[0]?.detail).toContain('1 terminal(s) in this worktree will be closed.');
+      expect(terminals.disposed).toEqual(['outer']);
     });
 
     it('keeps terminals open when the default sets closeTerminalsOnRemove to false', async () => {

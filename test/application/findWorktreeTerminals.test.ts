@@ -97,4 +97,20 @@ describe('FindWorktreeTerminals', () => {
     });
     expect(await uc.execute('/p/wt')).toEqual(['dup']);
   });
+
+  it('includes agent terminal ids and deduplicates them against linked terminals', async () => {
+    const { uc } = setup({ terminals: [{ id: 'linked', name: 'a', shellIntegrationCwd: '/p/wt' }] });
+    expect(await uc.execute('/p/wt', { agentTerminalIds: ['linked', 'agent'] })).toEqual(['linked', 'agent']);
+  });
+
+  it('leaves a terminal to the deepest worktree when worktrees are nested', async () => {
+    const { uc } = setup({
+      terminals: [
+        { id: 'outer', name: 'a', shellIntegrationCwd: '/p/wt/sub' },
+        { id: 'inner', name: 'b', shellIntegrationCwd: '/p/wt/nested' },
+      ],
+    });
+    expect(await uc.execute('/p/wt', { knownWorktreePaths: ['/p/wt', '/p/wt/nested'] })).toEqual(['outer']);
+    expect(await uc.execute('/p/wt/nested', { knownWorktreePaths: ['/p/wt', '/p/wt/nested'] })).toEqual(['inner']);
+  });
 });

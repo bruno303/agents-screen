@@ -1,20 +1,20 @@
-// Setup/teardown scripts live in one user-level file, never in a project, so
+// Worktree behavior for one project lives in one user-level file, never in a project, so
 // opening a repository can never make the extension run code the repo ships.
 
 export type ScriptPhase = 'setup' | 'teardown';
 
 // A phase that is absent falls back to the default; an empty list switches it off.
-export interface ScriptSet { setup?: string[]; teardown?: string[]; closeTerminalsOnRemove?: boolean }
+export interface WorktreeConfigEntry { setup?: string[]; teardown?: string[]; closeTerminalsOnRemove?: boolean }
 
 export const DEFAULT_CLOSE_TERMINALS_ON_REMOVE = true;
-export interface ProjectScripts { path: string; scripts: ScriptSet }
-export interface ScriptConfig { defaults: ScriptSet; projects: ProjectScripts[] }
+export interface ProjectConfig { path: string; config: WorktreeConfigEntry }
+export interface WorktreeConfig { defaults: WorktreeConfigEntry; projects: ProjectConfig[] }
 
-export type ScriptConfigParse = { config: ScriptConfig } | { error: string };
+export type WorktreeConfigParse = { config: WorktreeConfig } | { error: string };
 
 // Shown the first time the file is opened for editing. The placeholder path
 // matches no repository, so the sample cannot run anything by accident.
-export const SCRIPT_CONFIG_TEMPLATE = `{
+export const WORKTREE_CONFIG_TEMPLATE = `{
   "default": { "setup": [], "teardown": [], "closeTerminalsOnRemove": true },
   "projects": {
     "/path/to/your/repo": { "setup": ["npm ci"], "teardown": [] }
@@ -26,13 +26,13 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function parseScriptSet(value: unknown, where: string): ScriptSet | string {
+function parseConfigEntry(value: unknown, where: string): WorktreeConfigEntry | string {
   if (!isRecord(value)) return `${where} must be an object with "setup", "teardown" and/or "closeTerminalsOnRemove"`;
-  const set: ScriptSet = {};
+  const config: WorktreeConfigEntry = {};
   for (const [key, entry] of Object.entries(value)) {
     if (key === 'closeTerminalsOnRemove') {
       if (typeof entry !== 'boolean') return `${where}.closeTerminalsOnRemove must be true or false`;
-      set.closeTerminalsOnRemove = entry;
+      config.closeTerminalsOnRemove = entry;
       continue;
     }
     if (key !== 'setup' && key !== 'teardown') {
@@ -41,12 +41,12 @@ function parseScriptSet(value: unknown, where: string): ScriptSet | string {
     if (!Array.isArray(entry) || entry.some((command) => typeof command !== 'string' || command.trim() === '')) {
       return `${where}.${key} must be a list of non-empty command strings`;
     }
-    set[key] = entry as string[];
+    config[key] = entry as string[];
   }
-  return set;
+  return config;
 }
 
-export function parseScriptConfig(text: string): ScriptConfigParse {
+export function parseWorktreeConfig(text: string): WorktreeConfigParse {
   let raw: unknown;
   try {
     raw = JSON.parse(text);
@@ -55,20 +55,20 @@ export function parseScriptConfig(text: string): ScriptConfigParse {
   }
   if (!isRecord(raw)) return { error: 'The top level must be an object' };
 
-  let defaults: ScriptSet = {};
-  const projects: ProjectScripts[] = [];
+  let defaults: WorktreeConfigEntry = {};
+  const projects: ProjectConfig[] = [];
   for (const [key, value] of Object.entries(raw)) {
     if (key === '$schema') continue;
     if (key === 'default') {
-      const parsed = parseScriptSet(value, '"default"');
+      const parsed = parseConfigEntry(value, '"default"');
       if (typeof parsed === 'string') return { error: parsed };
       defaults = parsed;
     } else if (key === 'projects') {
       if (!isRecord(value)) return { error: '"projects" must be an object keyed by repository path' };
-      for (const [path, scripts] of Object.entries(value)) {
-        const parsed = parseScriptSet(scripts, `"projects"."${path}"`);
+      for (const [path, entry] of Object.entries(value)) {
+        const parsed = parseConfigEntry(entry, `"projects"."${path}"`);
         if (typeof parsed === 'string') return { error: parsed };
-        projects.push({ path, scripts: parsed });
+        projects.push({ path, config: parsed });
       }
     } else {
       return { error: `Unknown top-level key "${key}" (expected "default" or "projects")` };
@@ -82,11 +82,11 @@ export function expandHome(path: string, home: string): string {
   return path.startsWith('~/') ? `${home.replace(/\/+$/, '')}/${path.slice(2)}` : path;
 }
 
-export function commandsFor(config: ScriptConfig, project: ScriptSet | undefined, phase: ScriptPhase): string[] {
+export function commandsFor(config: WorktreeConfig, project: WorktreeConfigEntry | undefined, phase: ScriptPhase): string[] {
   return project?.[phase] ?? config.defaults[phase] ?? [];
 }
 
-export function closeTerminalsOnRemoveFor(config: ScriptConfig, project: ScriptSet | undefined): boolean {
+export function closeTerminalsOnRemoveFor(config: WorktreeConfig, project: WorktreeConfigEntry | undefined): boolean {
   return project?.closeTerminalsOnRemove ?? config.defaults.closeTerminalsOnRemove ?? DEFAULT_CLOSE_TERMINALS_ON_REMOVE;
 }
 

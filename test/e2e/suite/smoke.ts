@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert';
 import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { spawnSync } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import * as vscode from 'vscode';
 import type { AgentTerminal, ProjectNode, WorktreeNode } from '../../../src/domain/sidebarModel';
@@ -17,6 +17,12 @@ function env(name: string): string {
 }
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+function runGit(args: string[]): Promise<void> {
+  return new Promise((resolve) => {
+    execFile('git', args, { timeout: 10_000, maxBuffer: 1024 * 1024 }, () => resolve());
+  });
+}
 
 async function waitFor<T>(what: string, probe: () => Promise<T | undefined>, timeoutMs = 20_000): Promise<T> {
   const deadline = Date.now() + timeoutMs;
@@ -184,8 +190,8 @@ export const tests: E2eTest[] = [
         for (const terminal of [...createdTerminals, ...(outsideTerminal ? [outsideTerminal] : [])]) {
           if (vscode.window.terminals.includes(terminal)) terminal.dispose();
         }
-        spawnSync('git', ['-C', main, 'worktree', 'remove', '--force', created], { encoding: 'utf8' });
-        spawnSync('git', ['-C', main, 'branch', '-D', 'e2e/close-terminals'], { encoding: 'utf8' });
+        await runGit(['-C', main, 'worktree', 'remove', '--force', created]);
+        await runGit(['-C', main, 'branch', '-D', 'e2e/close-terminals']);
       }
     },
   },
