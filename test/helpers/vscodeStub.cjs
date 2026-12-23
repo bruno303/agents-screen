@@ -129,8 +129,22 @@ module.exports = {
     createWebviewPanel: () => ({ webview: {}, dispose() {} }),
     showOpenDialog: async () => undefined,
     // Tests script the answers in state.inputs; undefined means the user cancelled.
+    // Quick picks are matched by title: mode pick, existing-branch pick, then base ref.
     showInputBox: async () => state.inputs.branch,
-    showQuickPick: async (items) => (state.inputs.base === undefined ? undefined : items.find((i) => i.label === state.inputs.base)),
+    showQuickPick: async (items, options) => {
+      let wanted;
+      switch (options?.title) {
+        case 'New worktree':
+          wanted = state.inputs.mode;
+          break;
+        case 'Check out an existing branch':
+          wanted = state.inputs.existingBranch;
+          break;
+        default:
+          wanted = state.inputs.base;
+      }
+      return wanted === undefined ? undefined : items.find((i) => i.label === wanted);
+    },
     withProgress: async (_options, task) => task(),
     showInformationMessage: async (message) => {
       state.messages.push(message);

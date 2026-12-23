@@ -2,7 +2,7 @@ import * as vscode from 'vscode';
 import { NotAGitRepositoryError } from '../../application/errors';
 import type { GitGateway, Logger, RepoRefs, ScriptConfigSource, Settings } from '../../application/ports';
 import type { AddProject } from '../../application/useCases/addProject';
-import type { CreateWorktree } from '../../application/useCases/createWorktree';
+import { existingBranchOptions, type CreateWorktree, type CreateWorktreeRequest, type ExistingBranchOption } from '../../application/useCases/createWorktree';
 import type { FocusAgentTerminal } from '../../application/useCases/focusAgentTerminal';
 import type { OpenWorktreeTerminal } from '../../application/useCases/openWorktreeTerminal';
 import type { RemoveProject } from '../../application/useCases/removeProject';
@@ -26,7 +26,7 @@ export interface CommandDeps {
   scripts: RunWorktreeScripts;
   scriptConfig: ScriptConfigSource;
   settings: Pick<Settings, 'deleteBranchOnRemove'>;
-  git: Pick<GitGateway, 'listRefs' | 'validateBranchName'>;
+  git: Pick<GitGateway, 'listWorktrees' | 'listRefs' | 'validateBranchName'>;
   refreshWorktrees: () => Promise<void>;
   // Finds a worktree row in the refreshed tree and selects it.
   revealWorktree: (path: string) => Promise<TreeNode | undefined>;
@@ -60,6 +60,14 @@ function baseRefItems(refs: RepoRefs): vscode.QuickPickItem[] {
   for (const ref of refs.localBranches) add(ref, 'local');
   for (const ref of refs.remoteBranches) add(ref, 'remote');
   return items;
+}
+
+interface ExistingBranchItem extends vscode.QuickPickItem {
+  option: ExistingBranchOption;
+}
+
+interface CreateModeItem extends vscode.QuickPickItem {
+  createKind: 'new' | 'existing';
 }
 
 function pathOf(node: TreeNode | undefined): string | undefined {
@@ -179,28 +187,61 @@ export function registerCommands(deps: CommandDeps): vscode.Disposable[] {
       }
       const repoPath = project.project.path;
 
-      const branch = await vscode.window.showInputBox({
+      const modes: CreateModeItem[] = [
+        { label: 'New branch', description: 'Create a new local branch from a base ref', createKind: 'new' },
+        { label: 'Existing branch', description: 'Check out an existing local or remote branch', createKind: 'existing' },
+      ];
+      const mode = await vscode.window.showQuickPick(modes, {
         title: 'New worktree',
-        prompt: 'Name of the new branch',
-        placeHolder: 'feat/123-my-change',
-        validateInput: (value) => deps.git.validateBranchName(repoPath, value.trim()),
+        placeHolder: 'How do you want to create the worktree?',
       });
-      if (branch === undefined) return;
+      if (!mode) return;
 
-      const refs = await deps.git.listRefs(repoPath);
-      const base = await vscode.window.showQuickPick(baseRefItems(refs), { title: `Create ${branch.trim()} from`, placeHolder: 'Base reference' });
-      if (!base) return;
+      let request: CreateWorktreeRequest;
+      if (mode.createKind === 'new') {
+        const branch = await vscode.window.showInputBox({
+          title: 'New worktree',
+          prompt: 'Name of the new branch',
+          placeHolder: 'feat/123-my-change',
+          validateInput: (value) => deps.git.validateBranchName(repoPath, value.trim()),
+        });
+        if (branch === undefined) return;
 
+        const refs = await deps.git.listRefs(repoPath);
+        const base = await vscode.window.showQuickPick(baseRefItems(refs), { title: `Create ${branch.trim()} from`, placeHolder: 'Base reference' });
+        if (!base) return;
+        request = { repoPath, kind: 'newBranch', branch: branch.trim(), base: base.label };
+      } else {
+        const [refs, worktrees] = await Promise.all([deps.git.listRefs(repoPath), deps.git.listWorktrees(repoPath)]);
+        const options = existingBranchOptions(refs, worktrees);
+        if (options.length === 0) {
+          void vscode.window.showInformationMessage('There are no branches available to check out.');
+          return;
+        }
+        const items: ExistingBranchItem[] = options.map((option) => ({
+          label: option.remoteRef ?? option.branch,
+          description: option.remoteRef === undefined ? 'local' : 'remote',
+          option,
+        }));
+        const picked = await vscode.window.showQuickPick(items, { title: 'Check out an existing branch', placeHolder: 'Branch' });
+        if (!picked) return;
+        const { option } = picked;
+        request = option.remoteRef === undefined
+          ? { repoPath, kind: 'existingBranch', branch: option.branch }
+          : { repoPath, kind: 'trackingBranch', branch: option.branch, remoteRef: option.remoteRef };
+      }
+
+      const { branch } = request;
       const created = await vscode.window.withProgress(
-        { location: vscode.ProgressLocation.Notification, title: `Creating worktree ${branch.trim()}…` },
-        () => deps.createWorktree.execute({ repoPath, branch: branch.trim(), base: base.label }),
+        { location: vscode.ProgressLocation.Notification, title: `Creating worktree ${branch}…` },
+        () => deps.createWorktree.execute(request),
       );
       // Not awaited: the scripts can run for minutes and the worktree is already usable.
-      void deps.scripts.execute({ phase: 'setup', repoPath, worktreePath: created, branch: branch.trim() }).then((outcome) => reportScripts('Setup', branch.trim(), outcome));
+      void deps.scripts.execute({ phase: 'setup', repoPath, worktreePath: created, branch }).then((outcome) => reportScripts('Setup', branch, outcome));
       await deps.refreshWorktrees();
       const createdNode = await deps.revealWorktree(created);
 
-      const action = await vscode.window.showInformationMessage(`Created worktree ${branch.trim()}.`, 'Open Terminal');
+      const action = await vscode.window.showInformationMessage(`Created worktree ${branch}.`, 'Open Terminal');
       if (action === 'Open Terminal' && createdNode?.kind === 'worktree') {
         deps.openTerminal.execute({ project: createdNode.project.project, worktree: createdNode.worktree.worktree });
       }
