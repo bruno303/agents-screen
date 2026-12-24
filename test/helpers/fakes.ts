@@ -107,8 +107,8 @@ export class FakePaths implements PathResolver {
 }
 
 export class FakeTerminals implements TerminalOpener {
-  opened: { name: string; cwd: string; location: TerminalLocation }[] = [];
-  open(request: { name: string; cwd: string; location: TerminalLocation }): void { this.opened.push(request); }
+  opened: { name: string; cwd: string; location: TerminalLocation; maximizePanel: boolean }[] = [];
+  async open(request: { name: string; cwd: string; location: TerminalLocation; maximizePanel: boolean }): Promise<void> { this.opened.push(request); }
 }
 
 export class FakeSettings extends Emitter implements Settings {

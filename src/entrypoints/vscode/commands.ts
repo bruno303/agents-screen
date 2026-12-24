@@ -248,7 +248,7 @@ export function registerCommands(deps: CommandDeps): vscode.Disposable[] {
 
       const action = await vscode.window.showInformationMessage(`Created worktree ${branch}.`, 'Open Terminal');
       if (action === 'Open Terminal' && createdNode?.kind === 'worktree') {
-        deps.openTerminal.execute({ project: createdNode.project.project, worktree: createdNode.worktree.worktree });
+        await deps.openTerminal.execute({ project: createdNode.project.project, worktree: createdNode.worktree.worktree });
       }
     })),
 
@@ -290,16 +290,16 @@ export function registerCommands(deps: CommandDeps): vscode.Disposable[] {
       else void vscode.window.showInformationMessage('Select a worktree in the Worktree Agents view.');
     })),
 
-    vscode.commands.registerCommand('worktreeAgents.openTerminal', guarded((node?: TreeNode) => {
+    vscode.commands.registerCommand('worktreeAgents.openTerminal', guarded(async (node?: TreeNode) => {
       if (node?.kind === 'project') {
         const primary = node.project.worktrees[0]?.worktree;
         if (!primary) {
           void vscode.window.showInformationMessage('This project has no worktree to open a terminal in.');
           return;
         }
-        deps.openTerminal.execute({ project: node.project.project, worktree: primary });
+        await deps.openTerminal.execute({ project: node.project.project, worktree: primary });
       } else if (node?.kind === 'worktree') {
-        deps.openTerminal.execute({ project: node.project.project, worktree: node.worktree.worktree });
+        await deps.openTerminal.execute({ project: node.project.project, worktree: node.worktree.worktree });
       } else {
         void vscode.window.showInformationMessage('Select a project or worktree in the Worktree Agents view.');
       }

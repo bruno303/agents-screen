@@ -2,6 +2,10 @@ import * as vscode from 'vscode';
 import type { Disposable, TerminalGateway, TerminalOpener, TerminalSnapshot } from '../../application/ports';
 
 const PROCESS_ID_TIMEOUT_MS = 500;
+// A new shell can take a while to start; the wait only bounds the maximize path.
+const TERMINAL_READY_TIMEOUT_MS = 5000;
+
+type OpenRequest = Parameters<TerminalOpener['open']>[0];
 
 function withTimeout<T>(value: Thenable<T>, ms: number): Promise<T | undefined> {
   return new Promise((resolve) => {
@@ -17,14 +21,36 @@ export class VscodeTerminals implements TerminalOpener, TerminalGateway {
   // Terminals have no id of their own; the id only needs to be stable for the session.
   private readonly ids = new WeakMap<vscode.Terminal, string>();
   private counter = 0;
+  // Opens run one at a time: the panel commands below are toggles, so two interleaved
+  // sequences would undo each other. A failed open must not block the ones queued after it.
+  private queue: Promise<void> = Promise.resolve();
 
-  open(request: Parameters<TerminalOpener['open']>[0]): void {
+  open(request: OpenRequest): Promise<void> {
+    const run = this.queue.then(() => this.openNow(request));
+    this.queue = run.catch(() => undefined);
+    return run;
+  }
+
+  private async openNow(request: OpenRequest): Promise<void> {
     const terminal = vscode.window.createTerminal({
       name: request.name,
       cwd: request.cwd,
       location: request.location === 'editor' ? vscode.TerminalLocation.Editor : vscode.TerminalLocation.Panel,
     });
-    terminal.show();
+    try {
+      if (request.maximizePanel && request.location === 'panel') {
+        // show() is fire-and-forget: the renderer creates the terminal instance first and only
+        // then opens the panel. Waiting for the shell here makes sure a previous open's late show
+        // cannot reopen the panel between closePanel and the toggle below.
+        await withTimeout(terminal.processId, TERMINAL_READY_TIMEOUT_MS);
+        // Extensions cannot read whether the panel is maximized, and toggling from a hidden
+        // panel always maximizes it. Closing first makes the sequence the same every time.
+        await vscode.commands.executeCommand('workbench.action.closePanel');
+        await vscode.commands.executeCommand('workbench.action.toggleMaximizedPanel');
+      }
+    } finally {
+      terminal.show();
+    }
   }
 
   async list(): Promise<TerminalSnapshot[]> {

@@ -4,9 +4,10 @@
 export type ScriptPhase = 'setup' | 'teardown';
 
 // A phase that is absent falls back to the default; an empty list switches it off.
-export interface WorktreeConfigEntry { setup?: string[]; teardown?: string[]; closeTerminalsOnRemove?: boolean }
+export interface WorktreeConfigEntry { setup?: string[]; teardown?: string[]; closeTerminalsOnRemove?: boolean; maximizePanelOnOpen?: boolean }
 
 export const DEFAULT_CLOSE_TERMINALS_ON_REMOVE = true;
+export const DEFAULT_MAXIMIZE_PANEL_ON_OPEN = false;
 export interface ProjectConfig { path: string; config: WorktreeConfigEntry }
 export interface WorktreeConfig { defaults: WorktreeConfigEntry; projects: ProjectConfig[] }
 
@@ -15,7 +16,7 @@ export type WorktreeConfigParse = { config: WorktreeConfig } | { error: string }
 // Shown the first time the file is opened for editing. The placeholder path
 // matches no repository, so the sample cannot run anything by accident.
 export const WORKTREE_CONFIG_TEMPLATE = `{
-  "default": { "setup": [], "teardown": [], "closeTerminalsOnRemove": true },
+  "default": { "setup": [], "teardown": [], "closeTerminalsOnRemove": true, "maximizePanelOnOpen": false },
   "projects": {
     "/path/to/your/repo": { "setup": ["npm ci"], "teardown": [] }
   }
@@ -27,16 +28,16 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function parseConfigEntry(value: unknown, where: string): WorktreeConfigEntry | string {
-  if (!isRecord(value)) return `${where} must be an object with "setup", "teardown" and/or "closeTerminalsOnRemove"`;
+  if (!isRecord(value)) return `${where} must be an object with "setup", "teardown", "closeTerminalsOnRemove" and/or "maximizePanelOnOpen"`;
   const config: WorktreeConfigEntry = {};
   for (const [key, entry] of Object.entries(value)) {
-    if (key === 'closeTerminalsOnRemove') {
-      if (typeof entry !== 'boolean') return `${where}.closeTerminalsOnRemove must be true or false`;
-      config.closeTerminalsOnRemove = entry;
+    if (key === 'closeTerminalsOnRemove' || key === 'maximizePanelOnOpen') {
+      if (typeof entry !== 'boolean') return `${where}.${key} must be true or false`;
+      config[key] = entry;
       continue;
     }
     if (key !== 'setup' && key !== 'teardown') {
-      return `${where}: unknown key "${key}" (expected "setup", "teardown" or "closeTerminalsOnRemove")`;
+      return `${where}: unknown key "${key}" (expected "setup", "teardown", "closeTerminalsOnRemove" or "maximizePanelOnOpen")`;
     }
     if (!Array.isArray(entry) || entry.some((command) => typeof command !== 'string' || command.trim() === '')) {
       return `${where}.${key} must be a list of non-empty command strings`;
@@ -88,6 +89,10 @@ export function commandsFor(config: WorktreeConfig, project: WorktreeConfigEntry
 
 export function closeTerminalsOnRemoveFor(config: WorktreeConfig, project: WorktreeConfigEntry | undefined): boolean {
   return project?.closeTerminalsOnRemove ?? config.defaults.closeTerminalsOnRemove ?? DEFAULT_CLOSE_TERMINALS_ON_REMOVE;
+}
+
+export function maximizePanelOnOpenFor(config: WorktreeConfig, project: WorktreeConfigEntry | undefined): boolean {
+  return project?.maximizePanelOnOpen ?? config.defaults.maximizePanelOnOpen ?? DEFAULT_MAXIMIZE_PANEL_ON_OPEN;
 }
 
 export function scriptEnv(request: { worktreePath: string; primaryPath: string; branch?: string }): Record<string, string> {

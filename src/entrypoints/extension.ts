@@ -11,6 +11,7 @@ import { DeleteBranch } from '../application/useCases/deleteBranch';
 import { CreateWorktree } from '../application/useCases/createWorktree';
 import { RunWorktreeScripts } from '../application/useCases/runWorktreeScripts';
 import { RemovalPolicy } from '../application/useCases/removalPolicy';
+import { TerminalPolicy } from '../application/useCases/terminalPolicy';
 import { RemoveProject } from '../application/useCases/removeProject';
 import { RemoveWorktree, type RemoveWorktreeResult } from '../application/useCases/removeWorktree';
 import type { ScriptRun, WorktreeCreation } from '../application/ports';
@@ -131,13 +132,14 @@ export function activate(context: vscode.ExtensionContext): TestApi | undefined 
   const scriptRunner = new TaskScriptRunner();
   const scripts = new RunWorktreeScripts({ config: scriptConfig, runner: scriptRunner, paths, home: homedir(), logger });
   const removalPolicy = new RemovalPolicy({ config: scriptConfig, paths, home: homedir() });
+  const terminalPolicy = new TerminalPolicy({ config: scriptConfig, paths, home: homedir() });
   const findTerminals = new FindWorktreeTerminals({ terminals, cwds: adapters.cwds, paths });
   const removeWorktree = new RemoveWorktree({ writer, git, deleteBranch, scripts, terminals });
 
   const commands = registerCommands({
     addProject: new AddProject({ git, store, paths }),
     removeProject: new RemoveProject({ store }),
-    openTerminal: new OpenWorktreeTerminal({ terminals, settings }),
+    openTerminal: new OpenWorktreeTerminal({ terminals, settings, policy: terminalPolicy }),
     focusAgentTerminal: new FocusAgentTerminal({ terminals }),
     createWorktree,
     removeWorktree,

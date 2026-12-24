@@ -38,12 +38,13 @@ Commands to run after a worktree is created (install dependencies, copy `.env`) 
 
 ```json
 {
-  "default": { "setup": [], "teardown": [], "closeTerminalsOnRemove": true },
+  "default": { "setup": [], "teardown": [], "closeTerminalsOnRemove": true, "maximizePanelOnOpen": false },
   "projects": {
     "~/code/my-repo": {
       "setup": ["cp \"$PRIMARY_PATH/.env\" .env", "npm ci"],
       "teardown": ["docker compose down -v"],
-      "closeTerminalsOnRemove": false
+      "closeTerminalsOnRemove": false,
+      "maximizePanelOnOpen": true
     }
   }
 }
@@ -51,6 +52,7 @@ Commands to run after a worktree is created (install dependencies, copy `.env`) 
 
 - `projects` is keyed by the path of the project's primary checkout (`~/` and symlinks are resolved). A phase set for a project replaces the `default` one; `[]` switches it off for that project.
 - `closeTerminalsOnRemove` decides whether removing a linked worktree closes the terminals linked to it before deletion: `true` closes them, `false` leaves them open. A project entry overrides `default`, which overrides the built-in `true`; a missing or invalid `scripts.json` also falls back to `true`. A linked terminal is one whose effective working directory is inside the worktree (the shell process cwd, the shell integration cwd, or the directory it was created in), plus terminals running agents assigned to that worktree. The list is captured when the removal starts, before the confirmation modal; terminals opened afterwards and terminals in other VS Code windows are not included.
+- `maximizePanelOnOpen` decides whether **Open Terminal Here** maximizes the panel: `true` maximizes it, `false` (the built-in default) leaves its size alone. This also covers the **Open Terminal** button offered after creating a worktree. A project entry overrides `default`, which overrides `false`. It applies only when `worktreeAgents.terminalLocation` is `panel`; editor tabs are never affected. Focusing an existing agent terminal never changes the panel size. With a top or bottom panel whose alignment is not `center`, VS Code cannot maximize the panel and shows a warning. If you moved the Terminal view to a side bar, leave this off: it maximizes whatever is in the panel (Problems, Output and so on), not the terminal.
 - Commands run in order in the worktree folder, in a visible terminal-backed VS Code task (no `tasks.json` needed), with `WORKTREE_PATH`, `PRIMARY_PATH` and `BRANCH` (not set for a detached worktree) in the environment. The first failing command stops the rest.
 - **Setup** starts as soon as the worktree is created and does not block the view; a failure shows a warning. **Teardown** runs before removal and the removal waits for it. If it fails, or the file is invalid, nothing is removed until you choose **Remove Anyway**. The built-in Git extension's `runOn: worktreeCreated` tasks keep working alongside.
 

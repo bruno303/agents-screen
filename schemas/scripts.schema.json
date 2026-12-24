@@ -1,18 +1,18 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "Worktree Agents setup and teardown scripts",
-  "description": "Commands run after a worktree is created (setup) and before it is removed (teardown), plus whether the terminals linked to a worktree are closed when it is removed (closeTerminalsOnRemove). Each command runs in the worktree folder with WORKTREE_PATH, PRIMARY_PATH and BRANCH set, and a failing command stops the rest. closeTerminalsOnRemove falls back per key from project to default to true.",
+  "description": "Commands run after a worktree is created (setup) and before it is removed (teardown), plus whether the terminals linked to a worktree are closed when it is removed (closeTerminalsOnRemove). Each command runs in the worktree folder with WORKTREE_PATH, PRIMARY_PATH and BRANCH set, and a failing command stops the rest. closeTerminalsOnRemove falls back per key from project to default to true. maximizePanelOnOpen falls back per key from project to default to false.",
   "type": "object",
   "additionalProperties": false,
   "properties": {
     "$schema": { "type": "string" },
     "default": {
       "$ref": "#/definitions/scriptSet",
-      "description": "Used for every project that does not define the phase or closeTerminalsOnRemove itself."
+      "description": "Used for every project that does not define the phase, closeTerminalsOnRemove or maximizePanelOnOpen itself."
     },
     "projects": {
       "type": "object",
-      "description": "Keyed by the path of the project's primary checkout (a leading ~/ is allowed). A phase or closeTerminalsOnRemove defined here replaces the default one; an empty list switches a phase off for that project. closeTerminalsOnRemove falls back from project to default to true.",
+      "description": "Keyed by the path of the project's primary checkout (a leading ~/ is allowed). A phase, closeTerminalsOnRemove or maximizePanelOnOpen defined here replaces the default one; an empty list switches a phase off for that project. closeTerminalsOnRemove and maximizePanelOnOpen fall back from project to default (true and false).",
       "additionalProperties": { "$ref": "#/definitions/scriptSet" }
     }
   },
@@ -34,6 +34,10 @@
         "closeTerminalsOnRemove": {
           "type": "boolean",
           "description": "Close the terminals linked to the worktree when it is removed (terminals whose effective working directory is inside it or that run an agent assigned to it). Falls back from project to default to true."
+        },
+        "maximizePanelOnOpen": {
+          "type": "boolean",
+          "description": "Maximize the terminal panel when a terminal for a worktree is opened. Falls back from project to default to false."
         }
       }
     }
