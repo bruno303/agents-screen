@@ -33,24 +33,52 @@ describe('SidebarService agents', () => {
     const [primary, nested] = model.projects[0].worktrees;
     expect(primary.agents).toEqual([]);
     expect(nested.agents.map((a) => a.agentId)).toEqual(['claude']);
-    expect(model.unassigned).toEqual([]);
   });
 
-  it('puts an agent outside every worktree into the unassigned group', async () => {
+  it('drops an agent outside every worktree and leaves it out of the badge count', async () => {
     const { service, cwds } = setup();
     cwds.cwds.set(101, '/elsewhere');
     await service.refreshWorktrees();
     await service.refreshAgents();
-    expect(service.current().unassigned.map((a) => a.pid)).toEqual([101]);
-    expect(service.current().agentCount).toBe(1);
+    const [primary, nested] = service.current().projects[0].worktrees;
+    expect(primary.agents).toEqual([]);
+    expect(nested.agents).toEqual([]);
+    expect(service.current().agentCount).toBe(0);
   });
 
   it('keeps agents found before the first worktree load', async () => {
     const { service } = setup();
     await service.refreshAgents();
-    expect(service.current().unassigned).toHaveLength(1);
+    expect(service.current().agentCount).toBe(0);
     await service.refreshWorktrees();
-    expect(service.current().unassigned).toHaveLength(0);
+    expect(service.current().agentCount).toBe(1);
+  });
+
+  it('lists a non-agent terminal in its worktree without counting it', async () => {
+    const { service, terminals, processes, cwds } = setup();
+    terminals.terminals.push({ id: 'terminal-2', name: 'npm', shellPid: 200 });
+    processes.processes.push({ pid: 200, ppid: 1, comm: 'zsh', args: 'zsh' });
+    cwds.cwds.set(200, '/r/app/nested/src');
+    await service.refreshWorktrees();
+    await service.refreshAgents();
+    const [primary, nested] = service.current().projects[0].worktrees;
+    expect(primary.terminals).toEqual([]);
+    expect(nested.terminals.map((t) => [t.terminalId, t.cwd, t.cwdSource])).toEqual([['terminal-2', '/r/app/nested/src', 'process']]);
+    expect(nested.agents.map((a) => a.terminalId)).toEqual(['terminal-1']);
+    expect(service.current().agentCount).toBe(1);
+  });
+
+  it('keeps the last good generic terminals when detection fails', async () => {
+    const { service, terminals, processes, cwds } = setup();
+    terminals.terminals.push({ id: 'terminal-2', name: 'npm', shellPid: 200 });
+    processes.processes.push({ pid: 200, ppid: 1, comm: 'zsh', args: 'zsh' });
+    cwds.cwds.set(200, '/r/app/nested/src');
+    await service.refreshWorktrees();
+    await service.refreshAgents();
+    processes.error = new Error('ps timed out');
+    await service.refreshAgents();
+    expect(service.current().projects[0].worktrees[1].terminals.map((t) => t.terminalId)).toEqual(['terminal-2']);
+    expect(service.current().agentCount).toBe(1);
   });
 
   it('keeps the last good agent list when detection fails', async () => {
