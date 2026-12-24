@@ -7,6 +7,8 @@ export default tseslint.config(
     ignores: [
       'dist/**',
       'dist-e2e/**',
+      'coverage/**',
+      '.scannerwork/**',
       'node_modules/**',
       '.vscode-test/**',
       '.fixtures/**',

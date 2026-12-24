@@ -35,6 +35,7 @@ Node 24 (the version CI uses).
 
 ```bash
 npm ci && npm run ci            # lint, typecheck, build and test
+npm run test:coverage           # tests with lcov coverage for SonarCloud
 npm run package                 # builds the .vsix
 bash scripts/make-fixture.sh    # demo repo with two worktrees in .fixtures/ (launch config "Run Extension (demo fixture)")
 npm run build:e2e               # compiles the E2E launcher and suite into dist-e2e/
@@ -49,6 +50,7 @@ npm run test:e2e                # builds, then runs the E2E suite in a real VS C
 
 ## Tests
 
+- CI runs `npm run test:coverage` and sends the analysis and LCOV report to SonarCloud (`sonar-project.properties`). Forks and Dependabot PRs skip the Sonar steps because they receive no `SONAR_TOKEN`.
 - `npm test` runs without VS Code: `test/bundle.test.ts` loads the built bundle against a stubbed `vscode`.
 - The E2E (`test/e2e/`) runs in a real VS Code, downloaded on first run, and reaches the extension through `TestApi`, exported only under `ExtensionMode.Test`. PR and release CI run it on Linux with VS Code 1.141.0 and stable; the separate macOS workflow runs verify and E2E on pushes to main, nightly and manually. Anything that depends on VS Code's own behaviour (tasks, the Git extension, terminals) needs an E2E case; a stub proves nothing about it.
 - macOS `ps`/`lsof` parsing is covered by fixtures and the macOS CI job.

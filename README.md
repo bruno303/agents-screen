@@ -1,5 +1,7 @@
 # Worktree Agents
 
+[![Quality Gate Status](https://sonarcloud.io/api/project_badges/measure?project=bruno303_agents-screen&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=bruno303_agents-screen)
+
 A VS Code extension (Linux and macOS) that approximates Orca's sidebar: several git projects, each with its primary checkout and linked worktrees, and the terminals open in those worktrees, listed under the worktree they run in: a terminal running a coding agent (`claude`, `opencode`) shows as that agent, any other terminal as a plain terminal.
 
 ## Features
@@ -105,5 +107,6 @@ If a terminal running an agent is not listed, run **Worktree Agents: Show Diagno
 
 - Press F5 ("Run Extension") to start an extension host; `bash scripts/make-fixture.sh` builds a demo repository.
 - `npm ci && npm run ci` runs lint, typecheck and tests.
+- `npm run test:coverage` runs the unit tests with V8 coverage and writes `coverage/lcov.info` for SonarCloud.
 - `npm run test:e2e` runs the smoke test in a real VS Code (downloads VS Code; needs a display, on Linux for example `xvfb-run -a npm run test:e2e`). Set `VSCODE_VERSION` to pick a version.
 - `npm run package` builds the `.vsix`; install it with `code --install-extension vscode-worktree-agents-0.2.0.vsix`.

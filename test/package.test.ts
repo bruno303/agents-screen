@@ -132,6 +132,7 @@ describe('manifest invariants', () => {
       'lint',
       'lint:fix',
       'test',
+      'test:coverage',
       'test:watch',
       'ci',
       'package',

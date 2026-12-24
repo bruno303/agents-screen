@@ -66,6 +66,8 @@ jobs:
     name: CI
     needs: resolve
     uses: ./.github/workflows/ci.yml
+    secrets:
+      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
     with:
       version: ${{ needs.resolve.outputs.version }}
 
