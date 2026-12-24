@@ -1,7 +1,7 @@
 {
   "name": "vscode-worktree-agents",
   "displayName": "Worktree Agents",
-  "description": "An Orca-like sidebar: projects, their git worktrees, and the terminals running coding agents (Claude Code, OpenCode).",
+  "description": "An Orca-like sidebar: projects, their git worktrees, and their terminals, highlighting those running coding agents (Claude Code, OpenCode).",
   "version": "0.2.0",
   "publisher": "bruno-oliveira-812",
   "license": "MIT",
@@ -128,7 +128,7 @@
       },
       {
         "command": "worktreeAgents.focusTerminal",
-        "title": "Focus Agent Terminal",
+        "title": "Focus Terminal",
         "category": "Worktree Agents",
         "icon": "$(terminal)"
       },

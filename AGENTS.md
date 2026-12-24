@@ -1,6 +1,6 @@
 # AGENTS.md
 
-VS Code extension (Linux and macOS) listing git projects, their worktrees and the terminals running coding agents.
+VS Code extension (Linux and macOS) listing git projects, their worktrees and the terminals open in them, including those running coding agents.
 
 ## Layers (`src/`)
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildSidebarModel, type AgentTerminal, type SidebarModel } from '../../src/domain/sidebarModel';
+import { buildSidebarModel, type AgentTerminal, type GenericTerminal, type SidebarModel } from '../../src/domain/sidebarModel';
 import type { Project } from '../../src/domain/project';
 import { buildTree, childrenOf, describeNode, parentOf, type TreeNode } from '../../src/entrypoints/vscode/treeNodes';
 import { wt } from '../helpers/fakes';
@@ -15,7 +15,11 @@ function agent(id: string, cwd: string | undefined, agentId = 'claude'): AgentTe
   return { terminalId: id, terminalName: `term ${id}`, agentId, agentLabel: 'Claude Code', pid: 1, cwd, cwdSource: cwd ? 'process' : 'none' };
 }
 
-function model(agents: AgentTerminal[] = []): SidebarModel {
+function generic(id: string, cwd: string | undefined, name = `shell ${id}`): GenericTerminal {
+  return { terminalId: id, terminalName: name, cwd, cwdSource: cwd ? 'process' : 'none' };
+}
+
+function model(agents: AgentTerminal[] = [], genericTerminals: GenericTerminal[] = []): SidebarModel {
   return buildSidebarModel({
     projects: [
       {
@@ -29,6 +33,7 @@ function model(agents: AgentTerminal[] = []): SidebarModel {
       { project: project('/srv/broken', 'workspace'), worktrees: [], error: 'Not a git repository' },
     ],
     agentTerminals: agents,
+    genericTerminals,
   });
 }
 
@@ -80,8 +85,22 @@ describe('describeNode', () => {
     expect(describeNode(childrenOf(buildTree(one)[0], one)[0], ctx).description).toBe('primary · 1 agent');
   });
 
-  it('describes agent rows with a focus command and the unassigned group', () => {
-    const m = model([agent('t1', '/home/me/app'), agent('t9', '/elsewhere')]);
+  it('counts only agents in the worktree description, not generic terminals', () => {
+    const m = model([], [generic('g1', '/home/me/app')]);
+    const primary = childrenOf(buildTree(m)[0], m)[0];
+    expect(describeNode(primary, ctx)).toMatchObject({ description: 'primary', collapsible: 'expanded' });
+  });
+
+  it('expands a worktree that has only generic terminals and collapses an empty one', () => {
+    const m = model([], [generic('g1', '/home/me/app.wt/feat')]);
+    const [primary, feat, gone] = childrenOf(buildTree(m)[0], m);
+    expect(describeNode(feat, ctx).collapsible).toBe('expanded');
+    expect(describeNode(primary, ctx).collapsible).toBe('none');
+    expect(describeNode(gone, ctx).collapsible).toBe('none');
+  });
+
+  it('describes agent rows with a focus command', () => {
+    const m = model([agent('t1', '/home/me/app')]);
     const nodes = walk(buildTree(m), m);
     const agentNode = nodes.find((n) => n.kind === 'agent' && n.terminal.terminalId === 't1') as TreeNode;
     expect(describeNode(agentNode, ctx)).toMatchObject({
@@ -93,12 +112,34 @@ describe('describeNode', () => {
       contextValue: 'agentTerminal',
       command: { command: 'worktreeAgents.focusTerminal', arguments: ['t1'] },
     });
-    const group = nodes.find((n) => n.kind === 'unassigned') as TreeNode;
-    expect(describeNode(group, ctx)).toMatchObject({
-      id: 'unassigned',
-      label: 'Other agent terminals',
-      contextValue: 'unassignedGroup',
+  });
+
+  it('describes a generic terminal row with the plain terminal icon and a focus command', () => {
+    const m = model([], [generic('g1', '/home/me/app/src', 'npm test')]);
+    const node = walk(buildTree(m), m).find((n) => n.kind === 'terminal') as TreeNode;
+    expect(describeNode(node, ctx)).toEqual({
+      id: 'terminal:g1',
+      label: 'npm test',
+      tooltip: 'npm test\n/home/me/app/src',
+      icon: { id: 'terminal' },
+      contextValue: 'genericTerminal',
+      collapsible: 'none',
+      command: { command: 'worktreeAgents.focusTerminal', arguments: ['g1'] },
     });
+  });
+
+  it('omits the cwd line of a generic terminal tooltip when the directory is unknown', () => {
+    // The model drops terminals without a cwd, so the row is built directly.
+    const node: TreeNode = {
+      kind: 'terminal',
+      terminal: generic('g1', undefined, 'bash'),
+      parent: { projectRealPath: '/home/me/app', worktreeRealPath: '/home/me/app' },
+    };
+    const d = describeNode(node, ctx);
+    expect(d.tooltip).toBe('bash');
+    expect(d.description).toBeUndefined();
+    expect(d.icon.color).toBeUndefined();
+    expect(d.icon.logo).toBeUndefined();
   });
 
   it('shows pid and cwd in the agent tooltip and never a command line', () => {
@@ -106,17 +147,27 @@ describe('describeNode', () => {
     const node = walk(buildTree(m), m).find((n) => n.kind === 'agent') as TreeNode;
     expect(describeNode(node, ctx).tooltip).toBe('term t1\npid 4242\n/home/me/app');
   });
-
-  it('omits the cwd line when the directory is unknown', () => {
-    const m = model([agent('t1', undefined)]);
-    const node = childrenOf(buildTree(m).find((n) => n.kind === 'unassigned') as TreeNode, m)[0];
-    expect(describeNode(node, ctx).tooltip).toBe('term t1\npid 1');
-  });
 });
 
 describe('tree structure', () => {
-  const m = model([agent('t1', '/home/me/app'), agent('t2', '/elsewhere'), agent('t3', '/home/me/app.wt/feat')]);
+  const m = model(
+    [agent('t1', '/home/me/app'), agent('t3', '/home/me/app.wt/feat')],
+    [generic('g1', '/home/me/app'), generic('g2', '/home/me/app.wt/feat'), generic('g9', '/elsewhere')],
+  );
   const nodes = walk(buildTree(m), m);
+
+  it('has no unassigned group and lists only the projects at the root', () => {
+    expect(buildTree(m).map((n) => n.kind)).toEqual(['project', 'project']);
+  });
+
+  it('lists agents before generic terminals under a worktree', () => {
+    const primary = childrenOf(buildTree(m)[0], m)[0];
+    expect(childrenOf(primary, m).map((n) => describeNode(n, ctx).id)).toEqual(['agent:t1:claude', 'terminal:g1']);
+  });
+
+  it('drops terminals outside every worktree', () => {
+    expect(nodes.some((n) => describeNode(n, ctx).id === 'terminal:g9')).toBe(false);
+  });
 
   it('has unique, stable ids', () => {
     const ids = nodes.map((n) => describeNode(n, ctx).id);
@@ -131,16 +182,12 @@ describe('tree structure', () => {
         const parent = parentOf(child, m);
         expect(parent && describeNode(parent, ctx).id).toBe(describeNode(node, ctx).id);
       }
-      if (node.kind === 'project' || node.kind === 'unassigned') expect(parentOf(node, m)).toBeUndefined();
+      if (node.kind === 'project') expect(parentOf(node, m)).toBeUndefined();
     }
   });
 
-  it('lists unassigned agents under their own group', () => {
-    const group = nodes.find((n) => n.kind === 'unassigned') as TreeNode;
-    expect(childrenOf(group, m).map((n) => describeNode(n, ctx).id)).toEqual(['agent:t2:claude']);
-  });
-
-  it('omits the unassigned group when empty', () => {
-    expect(buildTree(model()).some((n) => n.kind === 'unassigned')).toBe(false);
+  it('gives generic terminal rows their worktree as parent', () => {
+    const terminal = nodes.find((n) => n.kind === 'terminal' && n.terminal.terminalId === 'g2') as TreeNode;
+    expect(parentOf(terminal, m)).toMatchObject({ kind: 'worktree', worktree: { worktree: { path: '/home/me/app.wt/feat' } } });
   });
 });
