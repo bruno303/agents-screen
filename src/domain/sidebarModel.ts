@@ -11,6 +11,8 @@ export interface AgentTerminal {
   agentLabel: string;
   pid: number;
   cwd?: string;
+  // Set when the terminal's shell is elsewhere than the agent.
+  shellCwd?: string;
   // Absent until a second observation gives a CPU baseline.
   activity?: AgentActivity;
   cwdSource: 'process' | 'shell-integration' | 'creation-options' | 'none';
@@ -52,16 +54,17 @@ export function buildSidebarModel(input: {
   // Assign across all projects at once so a linked worktree nested inside
   // another project's checkout wins by longest prefix.
   const allNodes = projects.flatMap((p) => p.worktrees.map((node) => ({ node, realPath: node.worktree.realPath })));
+  const locate = (cwd: string | undefined) => (cwd ? assignToWorktree(cwd, allNodes) : undefined);
   let agentCount = 0;
   for (const terminal of input.agentTerminals) {
-    const target = terminal.cwd ? assignToWorktree(terminal.cwd, allNodes) : undefined;
+    // An agent started elsewhere, as in `(cd /tmp && claude)`, stays with its terminal instead of hiding it.
+    const target = locate(terminal.cwd) ?? locate(terminal.shellCwd);
     if (!target) continue;
     target.node.agents.push(terminal);
     agentCount++;
   }
   for (const terminal of input.genericTerminals) {
-    const target = terminal.cwd ? assignToWorktree(terminal.cwd, allNodes) : undefined;
-    target?.node.terminals.push(terminal);
+    locate(terminal.cwd)?.node.terminals.push(terminal);
   }
 
   return { projects, agentCount };

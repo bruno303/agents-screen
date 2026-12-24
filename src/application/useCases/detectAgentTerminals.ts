@@ -24,6 +24,7 @@ export interface DetectionTrace {
 
 export class DetectAgentTerminals {
   private readonly activity = new ActivityTracker();
+  private lastCwds = new Map<number, string>();
 
   constructor(
     private readonly deps: {
@@ -56,15 +57,18 @@ export class DetectAgentTerminals {
     }));
 
     const agentPids = perTerminal.flatMap((t) => t.matches.map((m) => m.pid));
-    // Generic terminals are located by their shell pid, in the same lookup as the agents.
-    const shellPids = perTerminal.flatMap((t) => (t.matches.length === 0 && t.terminal.shellPid !== undefined ? [t.terminal.shellPid] : []));
+    // The shell locates generic terminals, and agents that run outside every worktree.
+    const shellPids = list.flatMap((t) => (t.shellPid === undefined ? [] : [t.shellPid]));
     const pids = [...new Set([...agentPids, ...shellPids])];
     let resolved = new Map<number, string>();
     if (pids.length > 0) {
       try {
         resolved = await cwds.cwdOf(pids);
+        this.lastCwds = resolved;
       } catch (error) {
-        // Detection is still useful without cwds: fall back to terminal-provided paths.
+        // Rows outside a worktree are hidden, so a transient failure must not move them: reuse the last answer.
+        // Pids never resolved still fall back to terminal-provided paths.
+        resolved = this.lastCwds;
         logger.warn(`cwd lookup failed: ${error instanceof Error ? error.message : String(error)}`);
       }
     }
@@ -84,16 +88,16 @@ export class DetectAgentTerminals {
       };
       if (terminal.shellPid !== undefined) trace.shellPid = terminal.shellPid;
 
+      const shell = await pickTerminalCwd(terminal.shellPid === undefined ? undefined : resolved.get(terminal.shellPid), terminal, paths);
       if (matches.length === 0) {
-        const found = await pickTerminalCwd(terminal.shellPid === undefined ? undefined : resolved.get(terminal.shellPid), terminal, paths);
         others.push({
           terminalId: terminal.id,
           terminalName: terminal.name,
-          ...(found.cwd === undefined ? {} : { cwd: found.cwd }),
-          cwdSource: found.source,
+          ...(shell.cwd === undefined ? {} : { cwd: shell.cwd }),
+          cwdSource: shell.source,
         });
-        trace.cwd = found.cwd;
-        trace.cwdSource = found.source;
+        trace.cwd = shell.cwd;
+        trace.cwdSource = shell.source;
       }
 
       for (const match of matches) {
@@ -107,6 +111,7 @@ export class DetectAgentTerminals {
           pid: match.pid,
           ...(activity === undefined ? {} : { activity }),
           ...(found.cwd === undefined ? {} : { cwd: found.cwd }),
+          ...(shell.cwd === undefined || shell.cwd === found.cwd ? {} : { shellCwd: shell.cwd }),
           cwdSource: found.source,
         });
         if (trace.cwd === undefined && found.cwd !== undefined) {

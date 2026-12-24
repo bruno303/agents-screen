@@ -75,6 +75,15 @@ describe('buildSidebarModel', () => {
     expect(node.agents.map((t) => t.terminalId)).toEqual(['a']);
     expect(node.terminals.map((t) => t.terminalId)).toEqual(['g']);
   });
+  it('keeps an agent running outside every worktree with its shell', () => {
+    const m = buildSidebarModel({
+      projects: [{ project: proj('/r'), worktrees: [wt('/r', 'main', true)] }],
+      agentTerminals: [{ ...term('a', '/tmp'), shellCwd: '/r/src' }],
+      genericTerminals: [],
+    });
+    expect(m.projects[0].worktrees[0].agents.map((t) => t.terminalId)).toEqual(['a']);
+    expect(m.agentCount).toBe(1);
+  });
   it('a project with an error has no worktrees and its terminals are dropped', () => {
     const m = buildSidebarModel({
       projects: [{ project: proj('/r'), worktrees: [wt('/r', 'main', true)], error: 'boom' }],

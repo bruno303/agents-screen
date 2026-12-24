@@ -64,7 +64,7 @@ describe('DetectAgentTerminals', () => {
       cwds: [[11, '/w/agent'], [20, '/w/shell']],
     });
     const { detected, others } = await uc.execute();
-    expect(cwds.calls).toEqual([[11, 20]]);
+    expect(cwds.calls).toEqual([[11, 10, 20]]);
     expect(detected.map((d) => [d.terminalId, d.cwd])).toEqual([['agent', '/w/agent']]);
     expect(others).toEqual([{ terminalId: 'shell', terminalName: 'shell', cwd: '/w/shell', cwdSource: 'process' }]);
   });
@@ -205,5 +205,26 @@ describe('DetectAgentTerminals', () => {
       cpu,
     });
     expect((await uc.execute()).detected).toHaveLength(1);
+  });
+  it('reports the shell cwd of an agent that runs elsewhere', async () => {
+    const { uc } = setup({
+      terminals: [{ id: 't', name: 't', shellPid: 10 }],
+      processes: [p(10, 1, 'bash'), p(11, 10, 'claude')],
+      cwds: [[10, '/w'], [11, '/tmp']],
+    });
+    expect((await uc.execute()).detected[0]).toMatchObject({ cwd: '/tmp', shellCwd: '/w' });
+  });
+
+  it('reuses the last known cwds when a later lookup fails', async () => {
+    const { uc, cwds } = setup({
+      terminals: [{ id: 'a', name: 'a', shellPid: 10 }, { id: 'b', name: 'b', shellPid: 20 }],
+      processes: [p(10, 1, 'bash'), p(11, 10, 'claude'), p(20, 1, 'bash')],
+      cwds: [[10, '/s'], [11, '/w'], [20, '/g']],
+    });
+    await uc.execute();
+    cwds.cwdOf = async () => { throw new Error('lsof timed out'); };
+    const { detected, others } = await uc.execute();
+    expect(detected[0]?.cwd).toBe('/w');
+    expect(others[0]?.cwd).toBe('/g');
   });
 });
