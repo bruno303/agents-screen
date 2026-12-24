@@ -13,6 +13,9 @@ on:
         required: false
         type: string
         default: ''
+    secrets:
+      SONAR_TOKEN:
+        required: false
 
 # A new push to the same branch cancels the previous run, so only the latest
 # commit is verified.
@@ -35,6 +38,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          # SonarCloud blame information needs the full history.
+          fetch-depth: 0
 
       - name: Setup Node.js
         uses: actions/setup-node@v7
@@ -52,10 +58,38 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
-      # Builds dist/extension.js, then runs the unit tests and the test that
-      # loads the built bundle against a stubbed vscode.
-      - name: Test
-        run: npm test
+      # Builds dist/extension.js, then runs the unit tests with coverage and
+      # the test that loads the built bundle against a stubbed vscode.
+      - name: Test with coverage
+        run: npm run test:coverage
+
+      # Fork and Dependabot PRs receive no secrets, so skip SonarCloud there
+      # instead of failing; the same check covers a repository without a token.
+      - name: Check SonarCloud token
+        id: sonar
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        run: |
+          if [ -n "$SONAR_TOKEN" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: SonarCloud Scan
+        if: steps.sonar.outputs.enabled == 'true'
+        uses: SonarSource/sonarqube-scan-action@fd88b7d7ccbaefd23d8f36f73b59db7a3d246602
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+
+      - name: SonarCloud Quality Gate
+        if: steps.sonar.outputs.enabled == 'true'
+        uses: SonarSource/sonarqube-quality-gate-action@7a5fffe8e523c40e0c740b6bc2712ab503e52efa
+        with:
+          pollingTimeoutSec: 600
+          scanMetadataReportFile: .scannerwork/report-task.txt
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
 
       # Release runs inject the version here so the changelog heading matches
       # the VSIX version without committing a package.json bump.

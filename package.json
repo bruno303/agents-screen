@@ -392,6 +392,7 @@
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "test": "node esbuild.mjs && vitest run",
+    "test:coverage": "node esbuild.mjs && vitest run --coverage",
     "test:watch": "vitest",
     "ci": "npm run lint && npm run typecheck && npm test",
     "package": "vsce package --no-dependencies"
@@ -400,6 +401,7 @@
     "@eslint/js": "^10.0.1",
     "@types/node": "^24",
     "@types/vscode": "1.140.0",
+    "@vitest/coverage-v8": "^5.1.2",
     "@vscode/test-electron": "^3.1.0",
     "@vscode/vsce": "^4.0.0",
     "esbuild": "^0.28.2",
