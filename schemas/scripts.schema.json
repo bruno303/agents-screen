@@ -8,11 +8,11 @@
     "$schema": { "type": "string" },
     "default": {
       "$ref": "#/definitions/scriptSet",
-      "description": "Used for every project that does not define the phase or closeTerminalsOnRemove itself."
+      "description": "Used for every project that does not define the phase, closeTerminalsOnRemove or maximizePanelOnOpen itself."
     },
     "projects": {
       "type": "object",
-      "description": "Keyed by the path of the project's primary checkout (a leading ~/ is allowed). A phase or closeTerminalsOnRemove defined here replaces the default one; an empty list switches a phase off for that project. closeTerminalsOnRemove and maximizePanelOnOpen fall back from project to default (true and false).",
+      "description": "Keyed by the path of the project's primary checkout (a leading ~/ is allowed). A phase, closeTerminalsOnRemove or maximizePanelOnOpen defined here replaces the default one; an empty list switches a phase off for that project. closeTerminalsOnRemove and maximizePanelOnOpen fall back from project to default (true and false).",
       "additionalProperties": { "$ref": "#/definitions/scriptSet" }
     }
   },
