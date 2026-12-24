@@ -4,7 +4,8 @@
  * `test/bundle.test.ts` copies this file into a temporary sandbox as
  * `node_modules/vscode/index.js` so the *built* bundle can be loaded outside
  * an extension host. Loading the artifact catches unresolved requires that
- * the TypeScript sources hide. Later tasks extend it as the UI grows.
+ * the TypeScript sources hide. Vitest also aliases `vscode` to this module so
+ * source tests can import the real TypeScript modules directly.
  */
 'use strict';
 
@@ -20,6 +21,19 @@ const state = {
   inputs: {},
   // event name -> live listener registrations, so tests can prove disposal
   subscriptions: {},
+  configuration: new Map(),
+  textDocumentContentProviders: new Map(),
+  extensions: new Map(),
+  clipboardWrites: [],
+  openDialog: undefined,
+  showTextDocumentCalls: [],
+  webviewPanels: [],
+  fileDecorationProviders: [],
+  tasks: [],
+  taskExecutions: [],
+  executeTaskHook: undefined,
+  statusBarMessages: [],
+  windowState: { focused: true },
   reset() {
     this.outputChannels.length = 0;
     this.treeViews.length = 0;
@@ -31,13 +45,31 @@ const state = {
     this.terminals.length = 0;
     this.inputs = {};
     this.subscriptions = {};
+    this.configuration.clear();
+    this.textDocumentContentProviders.clear();
+    this.extensions.clear();
+    this.clipboardWrites.length = 0;
+    this.openDialog = undefined;
+    this.showTextDocumentCalls.length = 0;
+    this.webviewPanels.length = 0;
+    this.fileDecorationProviders.length = 0;
+    this.tasks.length = 0;
+    this.taskExecutions.length = 0;
+    this.executeTaskHook = undefined;
+    this.statusBarMessages.length = 0;
+    this.windowState = { focused: true };
+  },
+  fireEvent(name, payload) {
+    const listeners = this.subscriptions[name];
+    if (!listeners) return;
+    for (const listener of [...listeners]) listener(payload);
+  },
+  listenerCount(name) {
+    return this.subscriptions[name]?.size ?? 0;
   },
 };
 
 globalThis.__vscodeStub = state;
-
-const disposable = { dispose() {} };
-const noEvent = () => disposable;
 
 function trackedEvent(name) {
   return (listener) => {
@@ -83,23 +115,156 @@ class ThemeIcon {
   }
 }
 
+class ProcessExecution {
+  constructor(process, argsOrOptions, options) {
+    this.process = process;
+    if (Array.isArray(argsOrOptions) || argsOrOptions === undefined) {
+      this.args = argsOrOptions ?? [];
+      this.options = options ?? {};
+    } else {
+      this.args = [];
+      this.options = argsOrOptions;
+    }
+  }
+}
+
+class Task {
+  constructor(definition, scope, name, source, execution, problemMatchers) {
+    this.definition = definition;
+    this.scope = scope;
+    this.name = name;
+    this.source = source;
+    this.execution = execution;
+    if (problemMatchers !== undefined) this.problemMatchers = problemMatchers;
+    this.presentationOptions = {};
+  }
+}
+
+function createTreeView(id, options) {
+  const visibilityEmitter = new EventEmitter();
+  const selectionEmitter = new EventEmitter();
+  const view = {
+    id,
+    options,
+    visible: true,
+    badge: undefined,
+    disposed: false,
+    revealCalls: [],
+    onDidChangeVisibility: (listener) => visibilityEmitter.event(listener),
+    onDidChangeSelection: (listener) => selectionEmitter.event(listener),
+    reveal(node, revealOptions) {
+      view.revealCalls.push({ node, options: revealOptions });
+      return Promise.resolve();
+    },
+    fireDidChangeSelection(selection) {
+      selectionEmitter.fire({ selection });
+    },
+    fireDidChangeVisibility(visible) {
+      if (typeof visible === 'boolean') view.visible = visible;
+      visibilityEmitter.fire({ visible: view.visible });
+    },
+    setVisible(visible) {
+      view.visible = visible;
+      visibilityEmitter.fire({ visible });
+    },
+    dispose() {
+      if (view.disposed) return;
+      view.disposed = true;
+      visibilityEmitter.dispose();
+      selectionEmitter.dispose();
+    },
+  };
+  state.treeViews.push(view);
+  return view;
+}
+
+function createWebviewPanel(viewType, title, showOptions, options) {
+  const messageEmitter = new EventEmitter();
+  const viewStateEmitter = new EventEmitter();
+  const disposeEmitter = new EventEmitter();
+  const postedMessages = [];
+  const webview = {
+    html: '',
+    cspSource: 'vscode-webview:',
+    options,
+    postedMessages,
+    onDidReceiveMessage: (listener) => messageEmitter.event(listener),
+    postMessage(message) {
+      postedMessages.push(message);
+      return Promise.resolve(true);
+    },
+    asWebviewUri(uri) {
+      return uri;
+    },
+    fireDidReceiveMessage(message) {
+      messageEmitter.fire(message);
+    },
+  };
+  const panel = {
+    viewType,
+    title,
+    visible: true,
+    active: true,
+    disposed: false,
+    options: showOptions,
+    revealCalls: [],
+    webview,
+    postedMessages,
+    reveal(viewColumn, preserveFocus) {
+      panel.revealCalls.push({ viewColumn, preserveFocus });
+    },
+    onDidChangeViewState: (listener) => viewStateEmitter.event(listener),
+    onDidDispose: (listener) => disposeEmitter.event(listener),
+    fireDidReceiveMessage(message) {
+      messageEmitter.fire(message);
+    },
+    fireDidChangeViewState(viewState) {
+      if (viewState && typeof viewState.visible === 'boolean') panel.visible = viewState.visible;
+      viewStateEmitter.fire({ webviewPanel: panel, visible: panel.visible, active: panel.active, ...viewState });
+    },
+    setVisible(visible) {
+      panel.visible = visible;
+      panel.active = visible;
+      viewStateEmitter.fire({ webviewPanel: panel, visible, active: panel.active });
+    },
+    dispose() {
+      if (panel.disposed) return;
+      panel.disposed = true;
+      panel.visible = false;
+      disposeEmitter.fire();
+      disposeEmitter.dispose();
+      messageEmitter.dispose();
+      viewStateEmitter.dispose();
+    },
+  };
+  state.webviewPanels.push(panel);
+  return panel;
+}
+
 module.exports = {
   EventEmitter,
   TreeItem,
   ThemeIcon,
   ThemeColor,
+  ProcessExecution,
+  Task,
   TreeItemCollapsibleState: { None: 0, Collapsed: 1, Expanded: 2 },
   ExtensionMode: { Production: 1, Development: 2, Test: 3 },
   ViewColumn: { Active: -1, Beside: -2, One: 1 },
   TerminalLocation: { Panel: 1, Editor: 2 },
   ProgressLocation: { SourceControl: 1, Window: 10, Notification: 15 },
+  TaskScope: { Global: 1, Workspace: 2 },
+  TaskRevealKind: { Always: 1, Silent: 2, Never: 3 },
+  TaskPanelKind: { Shared: 1, Dedicated: 2, New: 3 },
   Uri: {
     file: (fsPath) => ({ scheme: 'file', fsPath }),
     from: (parts) => ({ ...parts }),
     joinPath: (base, ...segments) => ({ ...base, fsPath: [base.fsPath, ...segments].join('/') }),
   },
   window: {
-    state: { focused: true },
+    get state() {
+      return state.windowState;
+    },
     createOutputChannel(name) {
       state.outputChannels.push(name);
       return {
@@ -114,20 +279,38 @@ module.exports = {
     get terminals() {
       return state.terminals;
     },
+    setStatusBarMessage(message) {
+      state.statusBarMessages.push(message);
+      return { dispose() {} };
+    },
     onDidOpenTerminal: trackedEvent('onDidOpenTerminal'),
     onDidCloseTerminal: trackedEvent('onDidCloseTerminal'),
     onDidChangeTerminalShellIntegration: trackedEvent('onDidChangeTerminalShellIntegration'),
     onDidStartTerminalShellExecution: trackedEvent('onDidStartTerminalShellExecution'),
     onDidEndTerminalShellExecution: trackedEvent('onDidEndTerminalShellExecution'),
-    createTreeView(id, options) {
-      const view = { id, options, visible: true, badge: undefined, onDidChangeVisibility: noEvent, onDidChangeSelection: noEvent, dispose() {} };
-      state.treeViews.push(view);
-      return view;
-    },
+    createTreeView,
     onDidChangeWindowState: trackedEvent('onDidChangeWindowState'),
-    registerFileDecorationProvider: () => disposable,
-    createWebviewPanel: () => ({ webview: {}, dispose() {} }),
-    showOpenDialog: async () => undefined,
+    registerFileDecorationProvider(provider) {
+      state.fileDecorationProviders.push(provider);
+      let disposed = false;
+      return {
+        get disposed() {
+          return disposed;
+        },
+        dispose() {
+          if (disposed) return;
+          disposed = true;
+          const index = state.fileDecorationProviders.indexOf(provider);
+          if (index >= 0) state.fileDecorationProviders.splice(index, 1);
+        },
+      };
+    },
+    createWebviewPanel,
+    showOpenDialog: async () => state.openDialog ?? state.inputs.openDialog,
+    showTextDocument: async (uri, options) => {
+      state.showTextDocumentCalls.push(options === undefined ? { uri } : { uri, options });
+      return undefined;
+    },
     // Tests script the answers in state.inputs; undefined means the user cancelled.
     // Quick picks are matched by title: mode pick, existing-branch pick, then base ref.
     showInputBox: async () => state.inputs.branch,
@@ -146,12 +329,15 @@ module.exports = {
       return wanted === undefined ? undefined : items.find((i) => i.label === wanted);
     },
     withProgress: async (_options, task) => task(),
-    showInformationMessage: async (message) => {
+    showInformationMessage: async (message, ...rest) => {
       state.messages.push(message);
+      const wanted = state.inputs.infoAction;
+      return wanted === undefined ? undefined : rest.find((r) => r === wanted);
     },
     showWarningMessage: async (message, ...rest) => {
       state.messages.push(message);
-      return state.inputs.confirm === undefined ? undefined : rest.find((r) => r === state.inputs.confirm);
+      const wanted = state.inputs.confirm ?? state.inputs.warningAction;
+      return wanted === undefined ? undefined : rest.find((r) => r === wanted);
     },
     showErrorMessage: async (message) => {
       state.messages.push(message);
@@ -164,18 +350,53 @@ module.exports = {
     get workspaceFolders() {
       return state.workspaceFolders;
     },
-    registerTextDocumentContentProvider: () => disposable,
-    onDidChangeWorkspaceFolders: noEvent,
-    onDidChangeConfiguration: noEvent,
-    getConfiguration() {
-      return { get: () => undefined };
+    registerTextDocumentContentProvider(scheme, provider) {
+      state.textDocumentContentProviders.set(scheme, provider);
+      return {
+        dispose: () => {
+          if (state.textDocumentContentProviders.get(scheme) === provider) {
+            state.textDocumentContentProviders.delete(scheme);
+          }
+        },
+      };
+    },
+    onDidChangeWorkspaceFolders: trackedEvent('onDidChangeWorkspaceFolders'),
+    onDidChangeConfiguration: trackedEvent('onDidChangeConfiguration'),
+    getConfiguration(section) {
+      return {
+        get(key) {
+          const fullKey = section ? `${section}.${key}` : key;
+          return state.configuration.get(fullKey);
+        },
+      };
     },
   },
   extensions: {
-    getExtension: () => undefined,
+    getExtension: (id) => state.extensions.get(id),
   },
   env: {
-    clipboard: { writeText: async () => {} },
+    clipboard: {
+      writeText: async (text) => {
+        state.clipboardWrites.push(text);
+      },
+    },
+  },
+  tasks: {
+    async executeTask(task) {
+      const execution = {
+        task,
+        terminated: false,
+        terminate() {
+          execution.terminated = true;
+        },
+      };
+      state.tasks.push(task);
+      state.taskExecutions.push(execution);
+      if (state.executeTaskHook) await state.executeTaskHook(task, execution);
+      return execution;
+    },
+    onDidEndTaskProcess: trackedEvent('onDidEndTaskProcess'),
+    onDidEndTask: trackedEvent('onDidEndTask'),
   },
   commands: {
     registerCommand(id, handler) {

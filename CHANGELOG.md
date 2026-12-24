@@ -14,7 +14,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
-- CI now runs the unit tests with coverage and publishes the analysis and LCOV report to SonarCloud.
+- CI now runs the unit tests with coverage and publishes the analysis and LCOV report to SonarCloud. Entrypoints and VS Code adapters are now covered by unit tests, and SonarCloud coverage no longer excludes source files.
 - Agent terminals outside every listed worktree are no longer shown, and the **Other agent terminals** group is removed.
 - Architecture tests now enforce Clean Architecture dependency direction, layer boundaries, infrastructure subpackage boundaries and acyclic runtime imports.
 
