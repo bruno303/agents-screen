@@ -30,7 +30,9 @@ export interface StubTerminal {
   creationOptions?: Record<string, unknown>;
   processId?: Promise<number | undefined>;
   exitStatus?: unknown;
+  showCalls?: unknown[];
   show?(preserveFocus?: boolean): void;
+  dispose?(): void;
   [key: string]: unknown;
 }
 
@@ -97,6 +99,7 @@ export interface StubWebviewPanel {
   active: boolean;
   disposed: boolean;
   options?: unknown;
+  showOptions?: unknown;
   webview: StubWebview;
   postedMessages: unknown[];
   revealCalls: { viewColumn?: unknown; preserveFocus?: unknown }[];
@@ -156,8 +159,11 @@ export interface StubShowTextDocumentCall {
   options?: unknown;
 }
 
+export type StubCommandHook = (id: string, args: unknown[]) => unknown;
+
 export interface VscodeStubState {
   outputChannels: string[];
+  outputLines: Record<string, string[]>;
   treeViews: StubTreeView[];
   executed: { id: string; args: unknown[] }[];
   messages: string[];
@@ -165,6 +171,10 @@ export interface VscodeStubState {
   contexts: Record<string, unknown>;
   workspaceFolders: StubWorkspaceFolder[] | undefined;
   terminals: StubTerminal[];
+  createdTerminals: StubTerminal[];
+  terminalProcessId: Promise<number | undefined>;
+  commandHook: StubCommandHook | undefined;
+  actions: string[];
   inputs: StubInputs;
   subscriptions: Record<string, Set<unknown> | undefined>;
   configuration: Map<string, unknown>;

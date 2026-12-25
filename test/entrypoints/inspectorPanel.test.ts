@@ -10,10 +10,12 @@ import { VSCODE_EVENTS, setWindowFocused, vscodeStub, type StubWebviewPanel } fr
 
 function deferred<T>() {
   let resolve!: (value: T | PromiseLike<T>) => void;
-  const promise = new Promise<T>((res) => {
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
     resolve = res;
+    reject = rej;
   });
-  return { promise, resolve };
+  return { promise, resolve, reject };
 }
 
 async function flushMicrotasks(): Promise<void> {
@@ -86,8 +88,9 @@ describe('InspectorPanel', () => {
       const stub = webviewPanel();
       expect(vscodeStub().webviewPanels).toHaveLength(1);
       expect(stub.viewType).toBe('worktreeAgents.inspector');
-      expect(stub.options).toEqual({ viewColumn: vscode.ViewColumn.Beside, preserveFocus: true });
-      expect(stub.webview.options).toEqual({ enableScripts: true, retainContextWhenHidden: true });
+      expect(stub.showOptions).toEqual({ viewColumn: vscode.ViewColumn.Beside, preserveFocus: true });
+      expect(stub.options).toEqual({ enableScripts: true, retainContextWhenHidden: true });
+      expect(stub.webview.options).toEqual({ enableScripts: true });
       expect(stub.title).toBe('Changes: feature');
       const nonce = /'nonce-([^']+)'/.exec(stub.webview.html)?.[1] ?? '';
       expect(nonce).not.toBe('');
@@ -193,7 +196,7 @@ describe('InspectorPanel', () => {
       expect(stub.postedMessages).toHaveLength(1);
     });
 
-    it('discards a stale in-flight result when the target changes while inspect.execute is pending', async () => {
+    it('discards a stale in-flight result and automatically loads the new target', async () => {
       const { panel, execute } = setup();
       const staleGate = deferred<WorktreeInspection>();
       execute.mockReturnValueOnce(staleGate.promise);
@@ -205,10 +208,23 @@ describe('InspectorPanel', () => {
 
       staleGate.resolve(inspection([{ path: 'old.ts', kind: 'modified', staged: false }]));
       await flushMicrotasks();
-      expect(stub.postedMessages).toEqual([]);
+      expect(execute).toHaveBeenCalledTimes(2);
+      expect(execute).toHaveBeenLastCalledWith('/w/two');
+      expect(stub.postedMessages).toEqual([{ type: 'data', label: 'two', ...inspection() }]);
+    });
 
-      stub.fireDidReceiveMessage({ type: 'refresh' });
+    it('ignores a stale failure and automatically loads the new target', async () => {
+      const { panel, execute, logger } = setup();
+      const staleGate = deferred<WorktreeInspection>();
+      execute.mockReturnValueOnce(staleGate.promise);
+      panel.show('/w/one', 'one');
+      const stub = webviewPanel();
+
+      panel.show('/w/two', 'two');
+      staleGate.reject(new Error('old failed'));
       await flushMicrotasks();
+
+      expect(logger.warns).toEqual([]);
       expect(execute).toHaveBeenCalledTimes(2);
       expect(execute).toHaveBeenLastCalledWith('/w/two');
       expect(stub.postedMessages).toEqual([{ type: 'data', label: 'two', ...inspection() }]);

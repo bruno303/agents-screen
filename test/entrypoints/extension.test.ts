@@ -98,7 +98,7 @@ describe('extension activation', () => {
       expect(stub.commands.size).toBe(0);
       expect(stub.contexts['worktreeAgents.unsupportedPlatform']).toBe(true);
       expect(stub.executed).toContainEqual({ id: 'setContext', args: ['worktreeAgents.unsupportedPlatform', true] });
-      expect(stub.messages).toContain('Worktree Agents does not support win32.');
+      expect(stub.outputLines['Worktree Agents']).toContain('Worktree Agents does not support win32.');
       expect(stub.treeViews.map((view) => view.id)).toEqual(['worktreeAgents.projects']);
       expect(context.subscriptions).toHaveLength(2);
 
@@ -123,7 +123,7 @@ describe('extension activation', () => {
 
       expect(api).toBeUndefined();
       expect(stub.outputChannels).toEqual(['Worktree Agents']);
-      expect(stub.messages.some((message) => message.includes(`Activated on ${process.platform}.`))).toBe(true);
+      expect(stub.outputLines['Worktree Agents'].some((line) => line.includes(`Activated on ${process.platform}.`))).toBe(true);
       expect(stub.treeViews).toHaveLength(1);
       const view = stub.treeViews[0];
       expect(view.id).toBe('worktreeAgents.projects');
@@ -332,7 +332,7 @@ describe('extension activation', () => {
       const stub = vscodeStub();
       activate(context);
       await runCommand('worktreeAgents.diagnostics');
-      const report = stub.messages.find((message) => message.startsWith('Platform: '));
+      const report = stub.outputLines['Worktree Agents'].find((line) => line.startsWith('Platform: '));
       expect(report).toBeDefined();
       expect(report).toContain(`Platform: ${process.platform}`);
       expect(report).toContain(`Process adapters: ${process.platform === 'darwin' ? 'ps + lsof' : 'ps + /proc'}`);
@@ -361,7 +361,7 @@ describe('extension activation', () => {
       });
       activate(context);
       await runCommand('worktreeAgents.diagnostics');
-      const report = stub.messages.find((message) => message.startsWith('Platform: '));
+      const report = stub.outputLines['Worktree Agents'].find((line) => line.startsWith('Platform: '));
       expect(report).toContain('Git: unavailable (');
     } finally {
       disposeContext(context);

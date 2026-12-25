@@ -11,6 +11,7 @@
 
 const state = {
   outputChannels: [],
+  outputLines: {},
   treeViews: [],
   executed: [],
   messages: [],
@@ -18,6 +19,10 @@ const state = {
   contexts: {},
   workspaceFolders: undefined,
   terminals: [],
+  createdTerminals: [],
+  terminalProcessId: Promise.resolve(1234),
+  commandHook: undefined,
+  actions: [],
   inputs: {},
   // event name -> live listener registrations, so tests can prove disposal
   subscriptions: {},
@@ -36,6 +41,7 @@ const state = {
   windowState: { focused: true },
   reset() {
     this.outputChannels.length = 0;
+    this.outputLines = {};
     this.treeViews.length = 0;
     this.executed.length = 0;
     this.messages.length = 0;
@@ -43,6 +49,10 @@ const state = {
     this.contexts = {};
     this.workspaceFolders = undefined;
     this.terminals.length = 0;
+    this.createdTerminals.length = 0;
+    this.terminalProcessId = Promise.resolve(1234);
+    this.commandHook = undefined;
+    this.actions.length = 0;
     this.inputs = {};
     this.subscriptions = {};
     this.configuration.clear();
@@ -183,10 +193,15 @@ function createWebviewPanel(viewType, title, showOptions, options) {
   const viewStateEmitter = new EventEmitter();
   const disposeEmitter = new EventEmitter();
   const postedMessages = [];
+  const webviewOptions = options === undefined ? undefined : { ...options };
+  if (webviewOptions) {
+    delete webviewOptions.retainContextWhenHidden;
+    delete webviewOptions.enableFindWidget;
+  }
   const webview = {
     html: '',
     cspSource: 'vscode-webview:',
-    options,
+    options: webviewOptions,
     postedMessages,
     onDidReceiveMessage: (listener) => messageEmitter.event(listener),
     postMessage(message) {
@@ -206,7 +221,8 @@ function createWebviewPanel(viewType, title, showOptions, options) {
     visible: true,
     active: true,
     disposed: false,
-    options: showOptions,
+    options,
+    showOptions,
     revealCalls: [],
     webview,
     postedMessages,
@@ -267,10 +283,11 @@ module.exports = {
     },
     createOutputChannel(name) {
       state.outputChannels.push(name);
+      const outputLines = (state.outputLines[name] ??= []);
       return {
         name,
         appendLine(message) {
-          state.messages.push(message);
+          outputLines.push(message);
         },
         show() {},
         dispose() {},
@@ -342,8 +359,22 @@ module.exports = {
     showErrorMessage: async (message) => {
       state.messages.push(message);
     },
-    createTerminal() {
-      return { show() {} };
+    createTerminal(options) {
+      const terminal = {
+        name: options?.name,
+        creationOptions: options,
+        get processId() {
+          return state.terminalProcessId;
+        },
+        showCalls: [],
+        show(preserveFocus) {
+          terminal.showCalls.push(preserveFocus);
+          state.actions.push(`show:${terminal.name}`);
+        },
+        dispose() {},
+      };
+      state.createdTerminals.push(terminal);
+      return terminal;
     },
   },
   workspace: {
@@ -405,7 +436,10 @@ module.exports = {
     },
     async executeCommand(id, ...args) {
       state.executed.push({ id, args });
+      state.actions.push(`command:${id}`);
       if (id === 'setContext') state.contexts[args[0]] = args[1];
+      const override = state.commandHook?.(id, args);
+      if (override !== undefined) return await override;
       return undefined;
     },
   },
