@@ -95,11 +95,13 @@ export class InspectorPanel implements vscode.Disposable {
       this.current = inspection;
       void panel.webview.postMessage({ type: 'data', label: target.label, ...inspection });
     } catch (error) {
+      if (this.target !== target) return;
       const message = error instanceof Error ? error.message : String(error);
       this.logger.warn(`Changes panel failed for ${target.path}: ${message}`);
       void panel.webview.postMessage({ type: 'data', label: target.label, error: message });
     } finally {
       this.loading = false;
+      if (this.target !== target) void this.load();
     }
   }
 

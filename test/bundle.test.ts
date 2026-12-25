@@ -24,6 +24,7 @@ interface TreeProviderLike {
 
 interface StubState {
   outputChannels: string[];
+  outputLines: Record<string, string[]>;
   treeViews: { id: string; badge?: { value: number; tooltip: string }; options: { treeDataProvider: TreeProviderLike } }[];
   terminals: unknown[];
   subscriptions: Record<string, Set<unknown> | undefined>;
@@ -313,8 +314,9 @@ describe('built extension bundle', () => {
     bundle.activate(context);
     const run = stub.commands.get('worktreeAgents.diagnostics') as () => Promise<void>;
     await run();
-    expect(stub.messages.some((m) => m.startsWith('Platform: '))).toBe(true);
-    expect(stub.messages.some((m) => m.includes('Detection') || m.includes('No detection'))).toBe(true);
+    const lines = stub.outputLines['Worktree Agents'] ?? [];
+    expect(lines.some((line) => line.startsWith('Platform: '))).toBe(true);
+    expect(lines.some((line) => line.includes('Detection') || line.includes('No detection'))).toBe(true);
     disposeAll(context);
   });
 

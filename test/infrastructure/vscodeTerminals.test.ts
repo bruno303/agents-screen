@@ -1,40 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-
-const h = vi.hoisted(() => {
-  const state = {
-    log: [] as string[],
-    created: [] as unknown[],
-    // Per-command override: returns a promise to control timing or reject.
-    handler: undefined as undefined | ((command: string) => Promise<unknown> | undefined),
-    // Resolves when the shell is ready; a never-settling promise models a shell that never starts.
-    processId: Promise.resolve(1234) as Promise<number | undefined>,
-  };
-  return state;
-});
-
-vi.mock('vscode', () => ({
-  TerminalLocation: { Editor: 1, Panel: 2 },
-  window: {
-    createTerminal: (options: unknown) => {
-      h.created.push(options);
-      const name = (options as { name: string }).name;
-      return {
-        processId: h.processId,
-        show: () => { h.log.push(`show:${name}`); },
-      };
-    },
-  },
-  commands: {
-    executeCommand: async (command: string) => {
-      h.log.push(command);
-      const override = h.handler?.(command);
-      if (override) return override;
-      return undefined;
-    },
-  },
-}));
-
-const { VscodeTerminals } = await import('../../src/infrastructure/vscode/vscodeTerminals');
+import { describe, expect, it } from 'vitest';
+import { VscodeTerminals } from '../../src/infrastructure/vscode/vscodeTerminals';
+import { vscodeStub } from '../helpers/vscodeState';
 
 function deferred(): { promise: Promise<void>; resolve: () => void } {
   let resolve!: () => void;
@@ -45,77 +11,97 @@ function deferred(): { promise: Promise<void>; resolve: () => void } {
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
 describe('VscodeTerminals.open', () => {
-  beforeEach(() => {
-    h.log.length = 0;
-    h.created.length = 0;
-    h.handler = undefined;
-    h.processId = Promise.resolve(1234);
-  });
-
   it('waits for the shell to be ready before the panel commands', async () => {
+    const stub = vscodeStub();
     const ready = deferred();
-    h.processId = ready.promise.then(() => 1234);
+    stub.terminalProcessId = ready.promise.then(() => 1234);
     const open = new VscodeTerminals().open({ name: 'slow', cwd: '/s', location: 'panel', maximizePanel: true });
     await tick();
-    expect(h.log).toEqual([]);
+    expect(stub.actions).toEqual([]);
 
     ready.resolve();
     await open;
-    expect(h.log).toEqual(['workbench.action.closePanel', 'workbench.action.toggleMaximizedPanel', 'show:slow']);
+    expect(stub.actions).toEqual([
+      'command:workbench.action.closePanel',
+      'command:workbench.action.toggleMaximizedPanel',
+      'show:slow',
+    ]);
   });
 
   it('does not wait for the shell when the panel is not maximized', async () => {
-    h.processId = new Promise(() => undefined);
+    const stub = vscodeStub();
+    stub.terminalProcessId = new Promise(() => undefined);
     await new VscodeTerminals().open({ name: 'plain', cwd: '/p', location: 'panel', maximizePanel: false });
-    expect(h.log).toEqual(['show:plain']);
+    expect(stub.actions).toEqual(['show:plain']);
   });
 
   it('closes the panel, toggles it maximized, then shows the terminal', async () => {
+    const stub = vscodeStub();
     await new VscodeTerminals().open({ name: 'a', cwd: '/a', location: 'panel', maximizePanel: true });
-    expect(h.log).toEqual(['workbench.action.closePanel', 'workbench.action.toggleMaximizedPanel', 'show:a']);
-    expect(h.created).toEqual([expect.objectContaining({ name: 'a', cwd: '/a', location: 2 })]);
+    expect(stub.actions).toEqual([
+      'command:workbench.action.closePanel',
+      'command:workbench.action.toggleMaximizedPanel',
+      'show:a',
+    ]);
+    expect(stub.createdTerminals).toHaveLength(1);
+    expect(stub.createdTerminals[0].creationOptions).toEqual(expect.objectContaining({ name: 'a', cwd: '/a', location: 1 }));
   });
 
   it('runs no panel commands when maximizePanel is false', async () => {
+    const stub = vscodeStub();
     await new VscodeTerminals().open({ name: 'b', cwd: '/b', location: 'panel', maximizePanel: false });
-    expect(h.log).toEqual(['show:b']);
+    expect(stub.actions).toEqual(['show:b']);
   });
 
   it('runs no panel commands for the editor', async () => {
+    const stub = vscodeStub();
     await new VscodeTerminals().open({ name: 'c', cwd: '/c', location: 'editor', maximizePanel: true });
-    expect(h.log).toEqual(['show:c']);
-    expect(h.created).toEqual([expect.objectContaining({ location: 1 })]);
+    expect(stub.actions).toEqual(['show:c']);
+    expect(stub.createdTerminals).toHaveLength(1);
+    expect(stub.createdTerminals[0].creationOptions).toEqual(expect.objectContaining({ location: 2 }));
   });
 
   it('does not interleave two concurrent opens', async () => {
+    const stub = vscodeStub();
     const terminals = new VscodeTerminals();
     const gate = deferred();
-    h.handler = (command) => (command === 'workbench.action.closePanel' && h.log.length === 1 ? gate.promise : undefined);
+    stub.commandHook = (command) =>
+      command === 'workbench.action.closePanel' && stub.actions.length === 1 ? gate.promise : undefined;
 
     const first = terminals.open({ name: 'first', cwd: '/1', location: 'panel', maximizePanel: true });
     const second = terminals.open({ name: 'second', cwd: '/2', location: 'panel', maximizePanel: true });
     await tick();
     // The first sequence is stuck on closePanel; the second must not have started.
-    expect(h.log).toEqual(['workbench.action.closePanel']);
+    expect(stub.actions).toEqual(['command:workbench.action.closePanel']);
 
     gate.resolve();
     await Promise.all([first, second]);
-    expect(h.log).toEqual([
-      'workbench.action.closePanel', 'workbench.action.toggleMaximizedPanel', 'show:first',
-      'workbench.action.closePanel', 'workbench.action.toggleMaximizedPanel', 'show:second',
+    expect(stub.actions).toEqual([
+      'command:workbench.action.closePanel', 'command:workbench.action.toggleMaximizedPanel', 'show:first',
+      'command:workbench.action.closePanel', 'command:workbench.action.toggleMaximizedPanel', 'show:second',
     ]);
   });
 
   it('still shows the terminal when a command rejects, rejects that call, and later opens still work', async () => {
+    const stub = vscodeStub();
     const terminals = new VscodeTerminals();
-    h.handler = (command) => (command === 'workbench.action.toggleMaximizedPanel' ? Promise.reject(new Error('boom')) : undefined);
+    stub.commandHook = (command) =>
+      command === 'workbench.action.toggleMaximizedPanel' ? Promise.reject(new Error('boom')) : undefined;
 
     await expect(terminals.open({ name: 'bad', cwd: '/bad', location: 'panel', maximizePanel: true })).rejects.toThrow('boom');
-    expect(h.log).toEqual(['workbench.action.closePanel', 'workbench.action.toggleMaximizedPanel', 'show:bad']);
+    expect(stub.actions).toEqual([
+      'command:workbench.action.closePanel',
+      'command:workbench.action.toggleMaximizedPanel',
+      'show:bad',
+    ]);
 
-    h.handler = undefined;
-    h.log.length = 0;
+    stub.commandHook = undefined;
+    stub.actions.length = 0;
     await terminals.open({ name: 'good', cwd: '/good', location: 'panel', maximizePanel: true });
-    expect(h.log).toEqual(['workbench.action.closePanel', 'workbench.action.toggleMaximizedPanel', 'show:good']);
+    expect(stub.actions).toEqual([
+      'command:workbench.action.closePanel',
+      'command:workbench.action.toggleMaximizedPanel',
+      'show:good',
+    ]);
   });
 });
