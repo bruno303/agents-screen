@@ -389,12 +389,13 @@
     "test:e2e": "npm run build && npm run build:e2e && node dist-e2e/runTests.js",
     "watch": "node esbuild.mjs --watch",
     "typecheck": "tsc --noEmit",
-    "lint": "eslint .",
+    "lint": "eslint . --max-warnings 0",
     "lint:fix": "eslint . --fix",
+    "knip": "knip",
     "test": "node esbuild.mjs && vitest run",
     "test:coverage": "node esbuild.mjs && vitest run --coverage",
     "test:watch": "vitest",
-    "ci": "npm run lint && npm run typecheck && npm test",
+    "ci": "npm run lint && npm run typecheck && npm run knip && npm test",
     "package": "vsce package --no-dependencies"
   },
   "devDependencies": {
@@ -407,6 +408,7 @@
     "esbuild": "^0.28.2",
     "eslint": "^10.12.0",
     "globals": "^17.13.0",
+    "knip": "^6.58.0",
     "typescript": "^5",
     "typescript-eslint": "^8.71.1",
     "vitest": "^5.0.3"

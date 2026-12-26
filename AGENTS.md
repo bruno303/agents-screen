@@ -34,7 +34,7 @@ Follow `AddProject` when adding a feature: `src/domain/worktree.ts` -> `src/appl
 Node 24 (the version CI uses).
 
 ```bash
-npm ci && npm run ci            # lint, typecheck, build and test
+npm ci && npm run ci            # lint, typecheck, knip, build and test
 npm run test:coverage           # tests with lcov coverage for SonarCloud
 npm run package                 # builds the .vsix
 bash scripts/make-fixture.sh    # demo repo with two worktrees in .fixtures/ (launch config "Run Extension (demo fixture)")
@@ -47,6 +47,12 @@ npm run test:e2e                # builds, then runs the E2E suite in a real VS C
 - Prerequisite: a Trusted Publishing policy on the VS Code Marketplace publisher `bruno-oliveira-812` for repo `bruno303/agents-screen` and workflow `.github/workflows/release.yml`. No Marketplace secret or PAT is stored in GitHub.
 - Flow: write changes under `## [Unreleased]` in `CHANGELOG.md`, merge to `main`, then run Actions -> Release -> Run workflow. Leave the version empty to bump the patch of the highest of the latest `v*` tag and `package.json` version, or pass an explicit `X.Y.Z` greater than that base. CLI: `gh workflow run release.yml` or `gh workflow run release.yml -f version=0.3.0`.
 - The workflow runs CI + E2E, injects the version into the VSIX without modifying `package.json` in the repo, publishes via OIDC, and creates/pushes the `vX.Y.Z` tag plus the GitHub Release with notes from the changelog.
+
+## Static analysis
+
+- `npm run lint` runs ESLint with typescript-eslint's `strictTypeChecked` rules over `src` and `test`, resolved through `projectService`.
+- `npm run typecheck` enables `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`, `noImplicitReturns`, `noUncheckedSideEffectImports` and `verbatimModuleSyntax`.
+- `npm run knip` reports unused files, exports, types and dependencies.
 
 ## Tests
 

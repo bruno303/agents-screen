@@ -52,11 +52,18 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      # Static analysis steps run even after an earlier failure so the job shows
+      # every result (lint, typecheck, knip) in one run.
       - name: Lint
         run: npm run lint
 
       - name: Typecheck
+        if: ${{ !cancelled() }}
         run: npm run typecheck
+
+      - name: Knip
+        if: ${{ !cancelled() }}
+        run: npm run knip
 
       # Builds dist/extension.js, then runs the unit tests with coverage and
       # the test that loads the built bundle against a stubbed vscode.
