@@ -16,9 +16,9 @@ export function createProcessAdapters(platform: NodeJS.Platform, run: RunFile = 
     return { snapshot: new PsProcessSnapshotProvider(run), cwds: new LsofCwdResolver(run), cpu: new PsCpuTimeReader(run), supported: true };
   }
   return {
-    snapshot: { snapshot: async () => [] },
-    cwds: { cwdOf: async () => new Map() },
-    cpu: { cpuSecondsOf: async () => new Map() },
+    snapshot: { snapshot: () => Promise.resolve([]) },
+    cwds: { cwdOf: () => Promise.resolve(new Map()) },
+    cpu: { cpuSecondsOf: () => Promise.resolve(new Map()) },
     supported: false,
   };
 }

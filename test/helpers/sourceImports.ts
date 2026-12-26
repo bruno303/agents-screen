@@ -25,7 +25,7 @@ export function importsOf(file: SourceFile): SourceImport[] {
 
   const visit = (node: ts.Node): void => {
     if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
-      addImport(imports, node.moduleSpecifier.text, node.importClause?.isTypeOnly ?? false);
+      addImport(imports, node.moduleSpecifier.text, node.importClause?.phaseModifier === ts.SyntaxKind.TypeKeyword);
     } else if (ts.isExportDeclaration(node) && node.moduleSpecifier !== undefined && ts.isStringLiteral(node.moduleSpecifier)) {
       addImport(imports, node.moduleSpecifier.text, node.isTypeOnly);
     } else if (

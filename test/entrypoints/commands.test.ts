@@ -70,6 +70,12 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
+function deferredVoid(): { promise: Promise<void>; resolve: () => void } {
+  let resolve!: () => void;
+  const promise = new Promise<void>((res) => { resolve = res; });
+  return { promise, resolve };
+}
+
 async function flush(): Promise<void> {
   await new Promise<void>((resolve) => setTimeout(resolve, 0));
 }
@@ -126,15 +132,24 @@ function setup() {
     scriptConfig: config,
     settings,
     git,
-    refreshWorktrees: async () => { calls.refreshWorktrees++; },
-    revealWorktree: async (path) => {
+    refreshWorktrees: () => {
+      calls.refreshWorktrees++;
+      return Promise.resolve();
+    },
+    revealWorktree: (path) => {
       calls.revealed.push(path);
-      return reveal.node;
+      return Promise.resolve(reveal.node);
     },
     openInspector: (path, label) => { calls.inspector.push({ path, label }); },
-    refresh: async () => { calls.refresh++; },
-    refreshAgents: async () => { calls.refreshAgents++; },
-    diagnostics: async () => 'diagnostics report',
+    refresh: () => {
+      calls.refresh++;
+      return Promise.resolve();
+    },
+    refreshAgents: () => {
+      calls.refreshAgents++;
+      return Promise.resolve();
+    },
+    diagnostics: () => Promise.resolve('diagnostics report'),
     output: {
       appendLine: (line) => { calls.outputLines.push(line); },
       show: (preserveFocus) => { calls.outputShows.push(preserveFocus); },
@@ -197,7 +212,7 @@ describe('registerCommands', () => {
       s.git.repos.set('/p/b', [wt('/p/b', { isPrimary: true })]);
       s.store.paths.push('/p/b');
       vscodeStub().openDialog = [vscode.Uri.file('/p/a'), vscode.Uri.file('/p/b')];
-      const gate = deferred<void>();
+      const gate = deferredVoid();
       s.deps.refresh = async () => {
         s.calls.refresh++;
         await gate.promise;
@@ -298,7 +313,7 @@ describe('registerCommands', () => {
 
     it('stops when the mode quick pick is cancelled', async () => {
       const s = setup();
-      vscodeStub().inputs.mode = undefined;
+      delete vscodeStub().inputs.mode;
       register(s.deps);
 
       await runCommand('worktreeAgents.createWorktree', projectTreeNode());
@@ -311,7 +326,7 @@ describe('registerCommands', () => {
       const s = setup();
       const listRefs = vi.spyOn(s.git, 'listRefs');
       vscodeStub().inputs.mode = 'New branch';
-      vscodeStub().inputs.branch = undefined;
+      delete vscodeStub().inputs.branch;
       register(s.deps);
 
       await runCommand('worktreeAgents.createWorktree', projectTreeNode());
@@ -330,9 +345,11 @@ describe('registerCommands', () => {
       };
       s.git.invalidNames.set('taken', 'already exists');
       let validateInput: ((value: string) => unknown) | undefined;
-      vi.spyOn(vscode.window, 'showInputBox').mockImplementation(async (options) => {
-        validateInput = options?.validateInput;
-        return ' feat/new ';
+      vi.spyOn(vscode.window, 'showInputBox').mockImplementation((options) => {
+        validateInput = options?.validateInput === undefined
+          ? undefined
+          : (value) => options.validateInput?.(value);
+        return Promise.resolve(' feat/new ');
       });
       let baseItems: { label: string; description?: string }[] = [];
       const originalQuickPick = vscode.window.showQuickPick;
@@ -341,7 +358,11 @@ describe('registerCommands', () => {
         options?: vscode.QuickPickOptions,
       ) => {
         if (options?.title?.startsWith('Create ')) {
-          baseItems = items.map((item) => ({ label: item.label, description: item.description }));
+          baseItems = items.map((item) => (
+            item.description === undefined
+              ? { label: item.label }
+              : { label: item.label, description: item.description }
+          ));
           return undefined;
         }
         return originalQuickPick(items as never, options as never);
@@ -428,7 +449,11 @@ describe('registerCommands', () => {
         options?: vscode.QuickPickOptions,
       ) => {
         if (options?.title === 'Check out an existing branch') {
-          items = quickItems.map((item) => ({ label: item.label, description: item.description }));
+          items = quickItems.map((item) => (
+            item.description === undefined
+              ? { label: item.label }
+              : { label: item.label, description: item.description }
+          ));
           return quickItems.find((item) => item.label === vscodeStub().inputs.existingBranch);
         }
         return originalQuickPick(quickItems as never, options as never);
@@ -488,7 +513,7 @@ describe('registerCommands', () => {
     it('does not open a terminal for other info actions or when nothing is revealed', async () => {
       const s = setup();
       s.git.refs = { localBranches: ['main'], remoteBranches: [] };
-      s.reveal.node = undefined;
+      delete s.reveal.node;
       const stub = vscodeStub();
       stub.inputs.mode = 'New branch';
       stub.inputs.branch = 'feat';
@@ -685,7 +710,9 @@ describe('registerCommands', () => {
       const answers: (string | undefined)[] = [REMOVE, EDIT_SCRIPTS];
       const original = vscode.window.showWarningMessage;
       vi.spyOn(vscode.window, 'showWarningMessage').mockImplementation((async (message: string, ...rest: unknown[]) => {
-        vscodeStub().inputs.confirm = answers.shift();
+        const answer = answers.shift();
+        if (answer === undefined) delete vscodeStub().inputs.confirm;
+        else vscodeStub().inputs.confirm = answer;
         return (original as (...args: unknown[]) => Promise<string | undefined>)(message, ...rest);
       }) as unknown as typeof vscode.window.showWarningMessage);
       register(s.deps);
@@ -713,7 +740,7 @@ describe('registerCommands', () => {
 
     it('logs and shows errors from ensureExists', async () => {
       const s = setup();
-      s.config.ensureExists = async () => { throw new Error('cannot write'); };
+      s.config.ensureExists = () => Promise.reject(new Error('cannot write'));
       register(s.deps);
 
       await expect(runCommand('worktreeAgents.editScripts')).resolves.toBeUndefined();
@@ -727,7 +754,7 @@ describe('registerCommands', () => {
   describe('worktreeAgents.refresh', () => {
     it('awaits the refresh callback', async () => {
       const s = setup();
-      const gate = deferred<void>();
+      const gate = deferredVoid();
       s.deps.refresh = async () => {
         s.calls.refresh++;
         await gate.promise;
@@ -777,7 +804,7 @@ describe('registerCommands', () => {
 
     it('awaits refreshAgents when the terminal is missing', async () => {
       const s = setup();
-      const gate = deferred<void>();
+      const gate = deferredVoid();
       s.deps.refreshAgents = async () => {
         s.calls.refreshAgents++;
         await gate.promise;
@@ -951,7 +978,7 @@ describe('registerCommands', () => {
   describe('guarded error handling', () => {
     it('logs and shows Error failures without throwing', async () => {
       const s = setup();
-      s.deps.refresh = async () => { throw new Error('boom'); };
+      s.deps.refresh = () => Promise.reject(new Error('boom'));
       register(s.deps);
 
       await expect(runCommand('worktreeAgents.refresh')).resolves.toBeUndefined();
@@ -962,7 +989,7 @@ describe('registerCommands', () => {
 
     it('logs and shows non-Error failures without throwing', async () => {
       const s = setup();
-      s.deps.refresh = async () => { throw 'plain failure'; };
+      s.deps.refresh = vi.fn<() => Promise<void>>().mockRejectedValue('plain failure');
       register(s.deps);
 
       await expect(runCommand('worktreeAgents.refresh')).resolves.toBeUndefined();

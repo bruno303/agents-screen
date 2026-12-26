@@ -11,7 +11,7 @@ export function trimTrailingSlashes(p: string): string {
 
 export function basename(p: string): string {
   const segments = p.split('/').filter((s) => s !== '');
-  return segments.length === 0 ? '' : segments[segments.length - 1];
+  return segments.at(-1) ?? '';
 }
 
 export function isInside(parent: string, child: string): boolean {

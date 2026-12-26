@@ -5,12 +5,12 @@
  * `globalThis.__vscodeStub` at every access.
  */
 
-export interface StubDisposable {
+interface StubDisposable {
   dispose(): void;
   readonly disposed?: boolean;
 }
 
-export interface StubUri {
+interface StubUri {
   scheme: string;
   fsPath: string;
   path?: string;
@@ -19,7 +19,7 @@ export interface StubUri {
   authority?: string;
 }
 
-export interface StubWorkspaceFolder {
+interface StubWorkspaceFolder {
   uri: StubUri;
   name?: string;
   index?: number;
@@ -36,7 +36,7 @@ export interface StubTerminal {
   [key: string]: unknown;
 }
 
-export interface StubInputs extends Record<string, unknown> {
+interface StubInputs extends Record<string, unknown> {
   branch?: string;
   base?: string;
   mode?: string;
@@ -47,25 +47,25 @@ export interface StubInputs extends Record<string, unknown> {
   openDialog?: StubUri[];
 }
 
-export interface StubTreeDataProvider {
+interface StubTreeDataProvider {
   getChildren(element?: unknown): unknown[];
   getTreeItem(element: unknown): unknown;
   getParent?(element: unknown): unknown;
   [key: string]: unknown;
 }
 
-export interface StubTreeViewOptions {
+interface StubTreeViewOptions {
   treeDataProvider: StubTreeDataProvider;
   showCollapseAll?: boolean;
   [key: string]: unknown;
 }
 
-export interface StubViewBadge {
+interface StubViewBadge {
   value: number;
   tooltip: string;
 }
 
-export interface StubTreeView {
+interface StubTreeView {
   id: string;
   options: StubTreeViewOptions;
   visible: boolean;
@@ -81,7 +81,7 @@ export interface StubTreeView {
   dispose(): void;
 }
 
-export interface StubWebview {
+interface StubWebview {
   html: string;
   cspSource: string;
   options?: unknown;
@@ -114,23 +114,23 @@ export interface StubWebviewPanel {
   dispose(): void;
 }
 
-export interface StubTextDocumentContentProvider {
+interface StubTextDocumentContentProvider {
   provideTextDocumentContent(uri: StubUri): unknown;
   [key: string]: unknown;
 }
 
-export interface StubExtension {
+interface StubExtension {
   isActive?: boolean;
   exports?: unknown;
   [key: string]: unknown;
 }
 
-export interface StubFileDecorationProvider {
+interface StubFileDecorationProvider {
   provideFileDecoration(uri: StubUri, token?: unknown): unknown;
   [key: string]: unknown;
 }
 
-export interface StubProcessExecution {
+interface StubProcessExecution {
   process: string;
   args: string[];
   options: Record<string, unknown>;
@@ -152,14 +152,14 @@ export interface StubTaskExecution {
   terminate(): void;
 }
 
-export type StubExecuteTaskHook = (task: StubTask, execution: StubTaskExecution) => void | Promise<void>;
+type StubExecuteTaskHook = (task: StubTask, execution: StubTaskExecution) => void | Promise<void>;
 
-export interface StubShowTextDocumentCall {
+interface StubShowTextDocumentCall {
   uri: StubUri;
   options?: unknown;
 }
 
-export type StubCommandHook = (id: string, args: unknown[]) => unknown;
+type StubCommandHook = (id: string, args: unknown[]) => unknown;
 
 export interface VscodeStubState {
   outputChannels: string[];

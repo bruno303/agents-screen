@@ -17,10 +17,18 @@ function track<T extends { dispose: () => void }>(f: T): T {
 
 const toUri = (path: string): vscode.Uri => ({ fsPath: path }) as unknown as vscode.Uri;
 
+function promiseFromSync<T>(action: () => T): Promise<T> {
+  try {
+    return Promise.resolve(action());
+  } catch (error) {
+    return Promise.reject(error instanceof Error ? error : new Error(String(error)));
+  }
+}
+
 class MemoryMemento {
   private readonly values = new Map<string, unknown>();
   set(key: string, value: unknown): void { this.values.set(key, value); }
-  get<T>(key: string): T | undefined { return this.values.get(key) as T | undefined; }
+  get(key: string): unknown { return this.values.get(key); }
 }
 
 // Runs the same `git worktree add` arguments and path derivation the built-in
@@ -32,36 +40,44 @@ class RealGitRepo implements GitRepositoryApi {
     this.rootUri = toUri(repoPath);
   }
 
-  async createWorktree(options?: { path?: string; commitish?: string; branch?: string; noTrack?: boolean }): Promise<string> {
-    const { path, commitish, branch, noTrack } = options ?? {};
-    // The real Git extension only derives a path when `branch` is set and the
-    // caller did not pass one; without either it fails before running git.
-    let target: string;
-    if (path !== undefined) {
-      target = path;
-    } else if (branch !== undefined) {
-      const name = branch.startsWith(this.branchPrefix)
-        ? branch.slice(this.branchPrefix.length).replaceAll('/', '-')
-        : branch.replaceAll('/', '-');
-      const storedRoot = this.globalState.get<string>(`worktreeRoot:${this.repoPath}`);
-      target = storedRoot ? join(storedRoot, name) : join(dirname(this.repoPath), `${basename(this.repoPath)}.worktrees`, name);
-    } else {
-      throw new TypeError('The "path" argument must be of type string. Received undefined');
-    }
-    const args = ['worktree', 'add'];
-    if (branch) args.push('-b', branch);
-    if (noTrack) args.push('--no-track');
-    args.push(target, commitish ?? 'HEAD');
-    mustGit(args, this.repoPath);
-    return target;
+  createWorktree(options?: { path?: string; commitish?: string; branch?: string; noTrack?: boolean }): Promise<string> {
+    return promiseFromSync(() => {
+      const { path, commitish, branch, noTrack } = options ?? {};
+      // The real Git extension only derives a path when `branch` is set and the
+      // caller did not pass one; without either it fails before running git.
+      let target: string;
+      if (path !== undefined) {
+        target = path;
+      } else if (branch !== undefined) {
+        const name = branch.startsWith(this.branchPrefix)
+          ? branch.slice(this.branchPrefix.length).replaceAll('/', '-')
+          : branch.replaceAll('/', '-');
+        const storedRoot = this.globalState.get(`worktreeRoot:${this.repoPath}`);
+        target = typeof storedRoot === 'string' && storedRoot !== ''
+          ? join(storedRoot, name)
+          : join(dirname(this.repoPath), `${basename(this.repoPath)}.worktrees`, name);
+      } else {
+        throw new TypeError('The "path" argument must be of type string. Received undefined');
+      }
+      const args = ['worktree', 'add'];
+      if (branch) args.push('-b', branch);
+      if (noTrack) args.push('--no-track');
+      args.push(target, commitish ?? 'HEAD');
+      mustGit(args, this.repoPath);
+      return target;
+    });
   }
 
-  async setBranchUpstream(name: string, upstream: string): Promise<void> {
-    mustGit(['branch', `--set-upstream-to=${upstream}`, name], this.repoPath);
+  setBranchUpstream(name: string, upstream: string): Promise<void> {
+    return promiseFromSync(() => {
+      mustGit(['branch', `--set-upstream-to=${upstream}`, name], this.repoPath);
+    });
   }
 
-  async deleteWorktree(path: string, options?: { force?: boolean; label?: string }): Promise<void> {
-    mustGit(['worktree', 'remove', ...(options?.force ? ['--force'] : []), path], this.repoPath);
+  deleteWorktree(path: string, options?: { force?: boolean; label?: string }): Promise<void> {
+    return promiseFromSync(() => {
+      mustGit(['worktree', 'remove', ...(options?.force ? ['--force'] : []), path], this.repoPath);
+    });
   }
 }
 
@@ -71,7 +87,7 @@ class RealGitApi implements GitExtensionApi {
   getRepository(uri: vscode.Uri): GitRepositoryApi | null {
     return uri.fsPath === this.repo.rootUri.fsPath ? this.repo : null;
   }
-  async openRepository(): Promise<GitRepositoryApi | null> { return null; }
+  openRepository(): Promise<GitRepositoryApi | null> { return Promise.resolve(null); }
 }
 
 function setup(f: Fixture, branchPrefix = ''): { repo: RealGitRepo; writer: GitExtensionWorktreeWriter } {

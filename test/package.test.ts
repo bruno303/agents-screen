@@ -38,7 +38,7 @@ interface Manifest {
   devDependencies: Record<string, string>;
   contributes: {
     commands: { command: string; category?: string }[];
-    menus: Record<string, { command: string; when?: string }[]>;
+    menus: Record<string, { command: string; when?: string; group?: string }[]>;
     viewsWelcome: { contents: string; when?: string }[];
     jsonValidation: { fileMatch: string; url: string }[];
     configuration: { properties: Record<string, { default?: unknown; minimum?: number }> };
@@ -94,6 +94,7 @@ describe('manifest invariants', () => {
 
   it('pins @types/vscode exactly and not newer than the engine floor', () => {
     const types = manifest.devDependencies['@types/vscode'];
+    if (types === undefined) throw new Error('expected @types/vscode in devDependencies');
     expect(types).toBe('1.140.0');
     expect(compareVersions(types, manifest.engines.vscode)).toBeLessThanOrEqual(0);
   });
@@ -118,8 +119,8 @@ describe('manifest invariants', () => {
 
   it('offers the scripts editor in the palette and as a button in the view title', () => {
     expect(manifest.contributes.commands.map((c) => c.command)).toContain('worktreeAgents.editScripts');
-    const entry = manifest.contributes.menus['view/title'].find((i) => i.command === 'worktreeAgents.editScripts');
-    expect((entry as { group?: string }).group).toMatch(/^navigation/);
+    const entry = manifest.contributes.menus['view/title']?.find((i) => i.command === 'worktreeAgents.editScripts');
+    expect(entry?.group).toMatch(/^navigation/);
     expect(manifest.contributes.menus.commandPalette).not.toContainEqual({ command: 'worktreeAgents.editScripts', when: 'false' });
   });
 
@@ -176,7 +177,9 @@ describe('contributions agree with the code', () => {
     }
     for (const welcome of manifest.contributes.viewsWelcome) {
       for (const match of welcome.contents.matchAll(/\(command:([^)]+)\)/g)) {
-        expect(declared.has(match[1]), match[1]).toBe(true);
+        const command = match[1];
+        if (command === undefined) throw new Error('expected a command in the welcome view contents');
+        expect(declared.has(command), command).toBe(true);
       }
     }
   });
@@ -195,15 +198,16 @@ describe('contributions agree with the code', () => {
 
   it('hides focusTerminal from the palette and offers diagnostics in the view overflow', () => {
     expect(manifest.contributes.menus.commandPalette).toContainEqual({ command: 'worktreeAgents.focusTerminal', when: 'false' });
-    const entry = manifest.contributes.menus['view/title'].find((item) => item.command === 'worktreeAgents.diagnostics');
+    const entry = manifest.contributes.menus['view/title']?.find((item) => item.command === 'worktreeAgents.diagnostics');
     expect(entry).toBeDefined();
-    expect((entry as { group?: string }).group).not.toMatch(/^navigation/);
+    expect(entry?.group).not.toMatch(/^navigation/);
     expect(declared.has('worktreeAgents.diagnostics')).toBe(true);
   });
 
   it('offers create on projects and remove on linked worktrees, both hidden from the palette', () => {
     const items = manifest.contributes.menus['view/item/context'];
-    const create = items.find((i) => i.command === 'worktreeAgents.createWorktree' && (i as { group?: string }).group?.startsWith('inline'));
+    if (items === undefined) throw new Error('expected a view/item/context menu');
+    const create = items.find((i) => i.command === 'worktreeAgents.createWorktree' && i.group?.startsWith('inline'));
     expect(create?.when).toContain('viewItem =~ /^project\\./');
     const remove = items.find((i) => i.command === 'worktreeAgents.removeWorktree');
     expect(remove?.when).toContain('viewItem == worktree.linked');
@@ -220,15 +224,16 @@ describe('contributions agree with the code', () => {
   });
 
   it('defaults deleteBranchOnRemove to the code default', () => {
-    expect(manifest.contributes.configuration.properties[DELETE_BRANCH_SETTING].default).toBe(DEFAULT_DELETE_BRANCH_POLICY);
+    expect(manifest.contributes.configuration.properties[DELETE_BRANCH_SETTING]?.default).toBe(DEFAULT_DELETE_BRANCH_POLICY);
   });
 
   it('defaults worktreeAgents.agents to DEFAULT_AGENTS', () => {
-    expect(manifest.contributes.configuration.properties[AGENTS_SETTING].default).toEqual(DEFAULT_AGENTS);
+    expect(manifest.contributes.configuration.properties[AGENTS_SETTING]?.default).toEqual(DEFAULT_AGENTS);
   });
 
   it('bounds the poll interval at 1000 ms', () => {
     const prop = manifest.contributes.configuration.properties[POLL_INTERVAL_SETTING];
+    if (prop === undefined) throw new Error('expected the poll interval setting');
     expect(prop.default).toBe(3000);
     expect(prop.minimum).toBe(1000);
   });

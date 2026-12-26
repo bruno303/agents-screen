@@ -242,7 +242,7 @@ export function registerCommands(deps: CommandDeps): vscode.Disposable[] {
         () => deps.createWorktree.execute(request),
       );
       // Not awaited: the scripts can run for minutes and the worktree is already usable.
-      void deps.scripts.execute({ phase: 'setup', repoPath, worktreePath: created, branch }).then((outcome) => reportScripts('Setup', branch, outcome));
+      void deps.scripts.execute({ phase: 'setup', repoPath, worktreePath: created, branch }).then((outcome) => { reportScripts('Setup', branch, outcome); });
       await deps.refreshWorktrees();
       const createdNode = await deps.revealWorktree(created);
 

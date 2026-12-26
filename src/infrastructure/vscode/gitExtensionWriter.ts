@@ -89,8 +89,10 @@ function worktreePathFor(repository: GitRepositoryApi, branch: string, branchPre
   const name = branch.startsWith(branchPrefix)
     ? branch.slice(branchPrefix.length).replaceAll('/', '-')
     : branch.replaceAll('/', '-');
-  const storedRoot = repository.globalState?.get<string>(`${WORKTREE_ROOT_STORAGE_KEY}:${root}`);
-  return storedRoot ? join(storedRoot, name) : join(dirname(root), `${basename(root)}.worktrees`, name);
+  const storedRoot = repository.globalState?.get(`${WORKTREE_ROOT_STORAGE_KEY}:${root}`);
+  return typeof storedRoot === 'string' && storedRoot !== ''
+    ? join(storedRoot, name)
+    : join(dirname(root), `${basename(root)}.worktrees`, name);
 }
 
 function translate(e: unknown, branch?: string): Error {

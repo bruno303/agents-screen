@@ -23,6 +23,14 @@ function setup() {
   return { service, terminals, processes, cwds, logger, changes: () => changes };
 }
 
+function primaryAndNested(model: ReturnType<SidebarService['current']>) {
+  const project = model.projects[0];
+  if (project === undefined) throw new Error('expected a project');
+  const [primary, nested] = project.worktrees;
+  if (primary === undefined || nested === undefined) throw new Error('expected two worktrees');
+  return { primary, nested };
+}
+
 describe('SidebarService agents', () => {
   it('assigns an agent to the deepest worktree containing its cwd', async () => {
     const { service } = setup();
@@ -30,7 +38,7 @@ describe('SidebarService agents', () => {
     await service.refreshAgents();
     const model = service.current();
     expect(model.agentCount).toBe(1);
-    const [primary, nested] = model.projects[0].worktrees;
+    const { primary, nested } = primaryAndNested(model);
     expect(primary.agents).toEqual([]);
     expect(nested.agents.map((a) => a.agentId)).toEqual(['claude']);
   });
@@ -40,7 +48,7 @@ describe('SidebarService agents', () => {
     cwds.cwds.set(101, '/elsewhere');
     await service.refreshWorktrees();
     await service.refreshAgents();
-    const [primary, nested] = service.current().projects[0].worktrees;
+    const { primary, nested } = primaryAndNested(service.current());
     expect(primary.agents).toEqual([]);
     expect(nested.agents).toEqual([]);
     expect(service.current().agentCount).toBe(0);
@@ -61,7 +69,7 @@ describe('SidebarService agents', () => {
     cwds.cwds.set(200, '/r/app/nested/src');
     await service.refreshWorktrees();
     await service.refreshAgents();
-    const [primary, nested] = service.current().projects[0].worktrees;
+    const { primary, nested } = primaryAndNested(service.current());
     expect(primary.terminals).toEqual([]);
     expect(nested.terminals.map((t) => [t.terminalId, t.cwd, t.cwdSource])).toEqual([['terminal-2', '/r/app/nested/src', 'process']]);
     expect(nested.agents.map((a) => a.terminalId)).toEqual(['terminal-1']);
@@ -77,7 +85,7 @@ describe('SidebarService agents', () => {
     await service.refreshAgents();
     processes.error = new Error('ps timed out');
     await service.refreshAgents();
-    expect(service.current().projects[0].worktrees[1].terminals.map((t) => t.terminalId)).toEqual(['terminal-2']);
+    expect(primaryAndNested(service.current()).nested.terminals.map((t) => t.terminalId)).toEqual(['terminal-2']);
     expect(service.current().agentCount).toBe(1);
   });
 
@@ -121,7 +129,7 @@ describe('SidebarService agents', () => {
     const { service } = setup();
     expect(service.lastTrace()).toBeUndefined();
     await service.refreshAgents();
-    expect(service.lastTrace()?.terminals[0].matches[0].agentId).toBe('claude');
+    expect(service.lastTrace()?.terminals[0]?.matches[0]?.agentId).toBe('claude');
   });
 
   it('ignores refreshAgents when no detector is configured', async () => {

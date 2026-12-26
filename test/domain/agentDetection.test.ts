@@ -16,7 +16,7 @@ describe('argv helpers', () => {
 });
 
 describe('matchAgent', () => {
-  it('matches comm', () => expect(id(p(1, 0, 'claude'))).toBe('claude'));
+  it('matches comm', () => { expect(id(p(1, 0, 'claude'))).toBe('claude'); });
   it('matches argv0 basename when comm is a thread name', () => {
     expect(id(p(1, 0, 'MainThread', '/x/claude --resume'))).toBe('claude');
   });
@@ -35,7 +35,7 @@ describe('matchAgent', () => {
     const defs: AgentDefinition[] = [{ id: 'w', label: 'W', processNames: ['w'], ignoreSubcommands: [], argsPatterns: ['/x/cli\\.js'] }];
     expect(id(node, defs)).toBe('w');
   });
-  it('is case sensitive', () => expect(id(p(1, 0, 'Claude'))).toBeUndefined());
+  it('is case sensitive', () => { expect(id(p(1, 0, 'Claude'))).toBeUndefined(); });
 });
 
 describe('detectAgentsUnderShell', () => {

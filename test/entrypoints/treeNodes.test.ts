@@ -12,11 +12,17 @@ function project(path: string, source: Project['source'] = 'registry'): Project 
 }
 
 function agent(id: string, cwd: string | undefined, agentId = 'claude'): AgentTerminal {
-  return { terminalId: id, terminalName: `term ${id}`, agentId, agentLabel: 'Claude Code', pid: 1, cwd, cwdSource: cwd ? 'process' : 'none' };
+  return {
+    terminalId: id, terminalName: `term ${id}`, agentId, agentLabel: 'Claude Code', pid: 1, cwdSource: cwd ? 'process' : 'none',
+    ...(cwd === undefined ? {} : { cwd }),
+  };
 }
 
 function generic(id: string, cwd: string | undefined, name = `shell ${id}`): GenericTerminal {
-  return { terminalId: id, terminalName: name, cwd, cwdSource: cwd ? 'process' : 'none' };
+  return {
+    terminalId: id, terminalName: name, cwdSource: cwd ? 'process' : 'none',
+    ...(cwd === undefined ? {} : { cwd }),
+  };
 }
 
 function model(agents: AgentTerminal[] = [], genericTerminals: GenericTerminal[] = []): SidebarModel {
@@ -45,10 +51,22 @@ function walk(nodes: TreeNode[], model: SidebarModel, out: TreeNode[] = []): Tre
   return out;
 }
 
+function rootNode(m: SidebarModel, index = 0): TreeNode {
+  const node = buildTree(m)[index];
+  if (node === undefined) throw new Error(`expected project node at index ${index}`);
+  return node;
+}
+
+function childNode(parent: TreeNode, m: SidebarModel, index = 0): TreeNode {
+  const node = childrenOf(parent, m)[index];
+  if (node === undefined) throw new Error(`expected child node at index ${index}`);
+  return node;
+}
+
 describe('describeNode', () => {
   it('describes a project with a home-shortened path', () => {
     const m = model();
-    const d = describeNode(buildTree(m)[0], ctx);
+    const d = describeNode(rootNode(m), ctx);
     expect(d).toMatchObject({
       id: 'project:/home/me/app',
       label: 'app',
@@ -60,7 +78,7 @@ describe('describeNode', () => {
   });
 
   it('describes a failed project with the error', () => {
-    const d = describeNode(buildTree(model())[1], ctx);
+    const d = describeNode(rootNode(model(), 1), ctx);
     expect(d).toMatchObject({
       description: 'Not a git repository',
       icon: { id: 'warning', color: 'list.warningForeground' },
@@ -70,7 +88,10 @@ describe('describeNode', () => {
 
   it('describes primary, locked and missing worktrees', () => {
     const m = model();
-    const [primary, locked, missing] = childrenOf(buildTree(m)[0], m).map((n) => describeNode(n, ctx));
+    const [primary, locked, missing] = childrenOf(rootNode(m), m).map((n) => describeNode(n, ctx));
+    if (primary === undefined || locked === undefined || missing === undefined) {
+      throw new Error('expected three described worktrees');
+    }
     expect(primary).toMatchObject({ icon: { id: 'root-folder' }, description: 'primary', contextValue: 'worktree.primary', collapsible: 'none' });
     expect(locked).toMatchObject({ icon: { id: 'git-branch' }, description: 'locked', contextValue: 'worktree.linked' });
     expect(missing).toMatchObject({ description: 'missing', contextValue: 'worktree.missing' });
@@ -79,21 +100,24 @@ describe('describeNode', () => {
 
   it('counts agents and expands the worktree', () => {
     const m = model([agent('t1', '/home/me/app.wt/feat'), agent('t2', '/home/me/app.wt/feat', 'opencode')]);
-    const feat = childrenOf(buildTree(m)[0], m)[1];
+    const feat = childNode(rootNode(m), m, 1);
     expect(describeNode(feat, ctx)).toMatchObject({ description: 'locked · 2 agents', collapsible: 'expanded' });
     const one = model([agent('t1', '/home/me/app')]);
-    expect(describeNode(childrenOf(buildTree(one)[0], one)[0], ctx).description).toBe('primary · 1 agent');
+    expect(describeNode(childNode(rootNode(one), one), ctx).description).toBe('primary · 1 agent');
   });
 
   it('counts only agents in the worktree description, not generic terminals', () => {
     const m = model([], [generic('g1', '/home/me/app')]);
-    const primary = childrenOf(buildTree(m)[0], m)[0];
+    const primary = childNode(rootNode(m), m);
     expect(describeNode(primary, ctx)).toMatchObject({ description: 'primary', collapsible: 'expanded' });
   });
 
   it('expands a worktree that has only generic terminals and collapses an empty one', () => {
     const m = model([], [generic('g1', '/home/me/app.wt/feat')]);
-    const [primary, feat, gone] = childrenOf(buildTree(m)[0], m);
+    const [primary, feat, gone] = childrenOf(rootNode(m), m);
+    if (primary === undefined || feat === undefined || gone === undefined) {
+      throw new Error('expected three worktree nodes');
+    }
     expect(describeNode(feat, ctx).collapsible).toBe('expanded');
     expect(describeNode(primary, ctx).collapsible).toBe('none');
     expect(describeNode(gone, ctx).collapsible).toBe('none');
@@ -161,7 +185,7 @@ describe('tree structure', () => {
   });
 
   it('lists agents before generic terminals under a worktree', () => {
-    const primary = childrenOf(buildTree(m)[0], m)[0];
+    const primary = childNode(rootNode(m), m);
     expect(childrenOf(primary, m).map((n) => describeNode(n, ctx).id)).toEqual(['agent:t1:claude', 'terminal:g1']);
   });
 

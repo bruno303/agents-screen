@@ -122,32 +122,36 @@ export class SidebarService implements ChangeSource {
 function coalesced(run: () => Promise<void>): () => Promise<void> {
   let running: Promise<void> | undefined;
   let rerun = false;
+  const shouldRerun = (): boolean => rerun;
   return () => {
     if (running) {
       rerun = true;
       return running;
     }
-    running = (async () => {
+    const current = (async () => {
       try {
         do {
           rerun = false;
           await run();
-        } while (rerun);
+        } while (shouldRerun());
       } finally {
         running = undefined;
       }
     })();
-    return running;
+    running = current;
+    return current;
   };
 }
 
 async function mapLimit<T, R>(items: readonly T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
   const results: R[] = new Array<R>(items.length);
-  let next = 0;
+  const entries = items.entries();
   const worker = async (): Promise<void> => {
-    while (next < items.length) {
-      const i = next++;
-      results[i] = await fn(items[i]);
+    for (;;) {
+      const entry = entries.next();
+      if (entry.done) return;
+      const [i, item] = entry.value;
+      results[i] = await fn(item);
     }
   };
   await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));

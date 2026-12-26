@@ -38,6 +38,12 @@ function executionStarted(): { promise: Promise<StubTaskExecution>; resolve: (ex
   return { promise, resolve };
 }
 
+function scriptPathOf(task: StubTask): string {
+  const scriptPath = task.execution.args[0];
+  if (scriptPath === undefined) throw new Error('expected the task to have a script path argument');
+  return scriptPath;
+}
+
 describe('TaskScriptRunner', () => {
   it('writes the script to a private temp file and creates the task', async () => {
     const stub = vscodeStub();
@@ -50,7 +56,8 @@ describe('TaskScriptRunner', () => {
     const run = new TaskScriptRunner().run(request);
     const execution = await started.promise;
     const task = stub.tasks[0];
-    const scriptPath = task.execution.args[0];
+    if (task === undefined) throw new Error('expected a task to be created');
+    const scriptPath = scriptPathOf(task);
 
     expect(basename(scriptPath)).toBe('script.sh');
     expect(basename(dirname(scriptPath)).startsWith('worktree-agents-')).toBe(true);
@@ -59,7 +66,8 @@ describe('TaskScriptRunner', () => {
     expect((await stat(scriptPath)).mode & 0o777).toBe(0o600);
     expect(taskListenerCounts()).toEqual({ endTaskProcess: 1, endTask: 1 });
 
-    expect(task.definition).toEqual({ type: 'worktreeAgents', id: expect.any(String) });
+    const anyString: unknown = expect.any(String);
+    expect(task.definition).toEqual({ type: 'worktreeAgents', id: anyString });
     expect(task.scope).toBe(vscode.TaskScope.Global);
     expect(task.name).toBe(request.title);
     expect(task.source).toBe('Worktree Agents');
@@ -102,7 +110,7 @@ describe('TaskScriptRunner', () => {
   it('resolves from an event emitted inside executeTask before it resolves', async () => {
     let scriptPath = '';
     vscodeStub().executeTaskHook = (task, execution) => {
-      scriptPath = task.execution.args[0];
+      scriptPath = scriptPathOf(task);
       expect(taskListenerCounts()).toEqual({ endTaskProcess: 1, endTask: 1 });
       fireTaskEndProcess(execution, 17);
     };
@@ -140,7 +148,7 @@ describe('TaskScriptRunner', () => {
 
     const run = new TaskScriptRunner().run(request);
     const execution = await started.promise;
-    const scriptPath = execution.task.execution.args[0];
+    const scriptPath = scriptPathOf(execution.task);
     fireTaskEnd(execution);
 
     expect(await run).toEqual({ exitCode: undefined });
@@ -154,7 +162,7 @@ describe('TaskScriptRunner', () => {
     let scriptPath = '';
     let content = '';
     vscodeStub().executeTaskHook = async (task) => {
-      scriptPath = task.execution.args[0];
+      scriptPath = scriptPathOf(task);
       content = await readFile(scriptPath, 'utf8');
       expect(taskListenerCounts()).toEqual({ endTaskProcess: 1, endTask: 1 });
       throw failure;

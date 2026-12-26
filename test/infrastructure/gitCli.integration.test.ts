@@ -32,11 +32,14 @@ describe('GitCliGateway.listWorktrees', () => {
     const list = await gateway().listWorktrees(f.main);
     expect(list.map((w) => w.path)).toEqual([f.main, f.worktree]);
     expect(list.map((w) => w.isPrimary)).toEqual([true, false]);
-    expect(list[0].branch).toBe('main');
-    expect(list[1].branch).toBe('feature');
-    expect(list[1].head).toMatch(/^[0-9a-f]{40}$/);
-    expect(list[1].detached).toBe(false);
-    expect(list[1].realPath).toBe(f.worktree);
+    const primary = list[0];
+    const linked = list[1];
+    if (primary === undefined || linked === undefined) throw new Error('expected a primary and a linked worktree');
+    expect(primary.branch).toBe('main');
+    expect(linked.branch).toBe('feature');
+    expect(linked.head).toMatch(/^[0-9a-f]{40}$/);
+    expect(linked.detached).toBe(false);
+    expect(linked.realPath).toBe(f.worktree);
   });
 
   it('works when called from a linked worktree and from a subfolder', async () => {
@@ -44,14 +47,15 @@ describe('GitCliGateway.listWorktrees', () => {
     const sub = join(f.main, 'sub');
     mkdirSync(sub);
     const fromLinked = await gateway().listWorktrees(f.worktree);
-    expect(fromLinked[0].path).toBe(f.main);
+    expect(fromLinked[0]?.path).toBe(f.main);
     const fromSub = await gateway().listWorktrees(sub);
-    expect(fromSub[0].path).toBe(f.main);
+    expect(fromSub[0]?.path).toBe(f.main);
   });
 
   it('reports detached HEAD', async () => {
     const f = track(createDetachedHead());
     const [primary] = await gateway().listWorktrees(f.main);
+    if (primary === undefined) throw new Error('expected a primary worktree');
     expect(primary.detached).toBe(true);
     expect(primary.branch).toBeUndefined();
   });
@@ -59,24 +63,24 @@ describe('GitCliGateway.listWorktrees', () => {
   it('reports locked worktrees', async () => {
     const f = track(createLockedWorktree());
     const list = await gateway().listWorktrees(f.main);
-    expect(list[1].locked).toBe(true);
-    expect(list[0].locked).toBe(false);
+    expect(list[1]?.locked).toBe(true);
+    expect(list[0]?.locked).toBe(false);
   });
 
   it('reports prunable worktrees and keeps their path as realPath', async () => {
     const f = track(createPrunableWorktree());
     const list = await gateway().listWorktrees(f.main);
-    expect(list[1].prunable).toBe(true);
-    expect(list[1].realPath).toBe(f.worktree);
+    expect(list[1]?.prunable).toBe(true);
+    expect(list[1]?.realPath).toBe(f.worktree);
   });
 
   it('returns a bare primary as is', async () => {
     const f = track(createBareWithWorktree());
     const list = await gateway().listWorktrees(f.main);
-    expect(list[0].bare).toBe(true);
-    expect(list[0].isPrimary).toBe(true);
-    expect(list[1].path).toBe(f.worktree);
-    expect(list[1].branch).toBe('main');
+    expect(list[0]?.bare).toBe(true);
+    expect(list[0]?.isPrimary).toBe(true);
+    expect(list[1]?.path).toBe(f.worktree);
+    expect(list[1]?.branch).toBe('main');
   });
 
   it('handles paths with spaces', async () => {
@@ -89,7 +93,7 @@ describe('GitCliGateway.listWorktrees', () => {
     const f = track(createSymlinkedRepo());
     const list = await gateway().listWorktrees(f.link);
     expect(list).toHaveLength(1);
-    expect(list[0].realPath).toBe(realpathSync(f.main));
+    expect(list[0]?.realPath).toBe(realpathSync(f.main));
   });
 
   it('throws NotAGitRepositoryError outside a repository', async () => {
@@ -109,8 +113,8 @@ describe('GitCliGateway.listWorktrees', () => {
 
   it('falls back to the path when realpath fails', async () => {
     const f = track(createPrimaryWithLinked());
-    const g = new GitCliGateway(() => 'git', undefined, async () => { throw new Error('nope'); });
+    const g = new GitCliGateway(() => 'git', undefined, () => Promise.reject(new Error('nope')));
     const list = await g.listWorktrees(f.main);
-    expect(list[0].realPath).toBe(f.main);
+    expect(list[0]?.realPath).toBe(f.main);
   });
 });

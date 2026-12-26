@@ -21,11 +21,14 @@ describe('parseWorktreePorcelain', () => {
     ]);
   });
   it('keeps non-heads refs as given', () => {
-    expect(parseWorktreePorcelain('worktree /r\nbranch refs/remotes/o/x\n')[0].branch).toBe('refs/remotes/o/x');
+    expect(parseWorktreePorcelain('worktree /r\nbranch refs/remotes/o/x\n')[0]?.branch).toBe('refs/remotes/o/x');
   });
   it('handles bare, locked and prunable with and without reasons', () => {
     const out = 'worktree /b\nbare\n\nworktree /l\nlocked\n\nworktree /l2\nlocked why not\n\nworktree /p\nprunable gitdir file points to non-existent location\n';
     const [b, l, l2, p] = parseWorktreePorcelain(out);
+    if (b === undefined || l === undefined || l2 === undefined || p === undefined) {
+      throw new Error('expected four worktree entries');
+    }
     expect(b.bare).toBe(true);
     expect(l.locked).toBe(true);
     expect(l2.locked).toBe(true);
@@ -33,14 +36,14 @@ describe('parseWorktreePorcelain', () => {
     expect(p.locked).toBe(false);
   });
   it('keeps paths with spaces', () => {
-    expect(parseWorktreePorcelain('worktree /my repo/wt one\nHEAD abc\n')[0].path).toBe('/my repo/wt one');
+    expect(parseWorktreePorcelain('worktree /my repo/wt one\nHEAD abc\n')[0]?.path).toBe('/my repo/wt one');
   });
   it('handles CRLF and missing trailing newline', () => {
     const r = parseWorktreePorcelain('worktree /r\r\nHEAD abc\r\nbranch refs/heads/x\r\n\r\nworktree /s\r\nbare');
     expect(r).toHaveLength(2);
-    expect(r[0].path).toBe('/r');
-    expect(r[0].branch).toBe('x');
-    expect(r[1].bare).toBe(true);
+    expect(r[0]?.path).toBe('/r');
+    expect(r[0]?.branch).toBe('x');
+    expect(r[1]?.bare).toBe(true);
   });
   it('returns [] for empty output', () => {
     expect(parseWorktreePorcelain('')).toEqual([]);
@@ -53,18 +56,24 @@ describe('toWorktrees, label, removable', () => {
   const wts = toWorktrees(entries, (p) => '/real' + p);
   it('marks first as primary and resolves realPath', () => {
     expect(wts.map((w) => w.isPrimary)).toEqual([true, false]);
-    expect(wts[1].realPath).toBe('/real/w');
+    expect(wts[1]?.realPath).toBe('/real/w');
   });
   it('labels', () => {
-    expect(worktreeLabel(wts[0])).toBe('main');
-    expect(worktreeLabel(wts[1])).toBe('(detached 1234567)');
-    expect(worktreeLabel({ ...wts[0], branch: undefined, bare: true })).toBe('(bare)');
-    expect(worktreeLabel({ ...wts[0], branch: undefined, head: undefined })).toBe('(unborn)');
+    const [main, detached] = wts;
+    if (main === undefined || detached === undefined) throw new Error('expected two worktrees');
+    expect(worktreeLabel(main)).toBe('main');
+    expect(worktreeLabel(detached)).toBe('(detached 1234567)');
+    const { branch: _branch, ...withoutBranch } = main;
+    const { head: _head, ...withoutBranchOrHead } = withoutBranch;
+    expect(worktreeLabel({ ...withoutBranch, bare: true })).toBe('(bare)');
+    expect(worktreeLabel(withoutBranchOrHead)).toBe('(unborn)');
   });
   it('isRemovable', () => {
-    expect(isRemovable(wts[0])).toBe(false);
-    expect(isRemovable(wts[1])).toBe(true);
-    const bare: Worktree = { ...wts[1], bare: true };
+    const [primary, linked] = wts;
+    if (primary === undefined || linked === undefined) throw new Error('expected two worktrees');
+    expect(isRemovable(primary)).toBe(false);
+    expect(isRemovable(linked)).toBe(true);
+    const bare: Worktree = { ...linked, bare: true };
     expect(isRemovable(bare)).toBe(false);
   });
 });

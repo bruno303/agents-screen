@@ -55,5 +55,15 @@ export function createE2eFixture(): E2eFixture {
   const configHome = join(root, 'config');
   mkdirSync(configHome);
 
-  return { root, main, worktree, fakebin, hold, configHome, dispose: () => rmSync(root, { recursive: true, force: true }) };
+  return {
+    root,
+    main,
+    worktree,
+    fakebin,
+    hold,
+    configHome,
+    dispose: () => {
+      rmSync(root, { recursive: true, force: true });
+    },
+  };
 }

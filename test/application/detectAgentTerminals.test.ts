@@ -82,7 +82,7 @@ describe('DetectAgentTerminals', () => {
 
   it('falls back to shell integration and creation options for generic terminals when cwd lookup fails', async () => {
     const cwds = new FakeCwdResolver();
-    cwds.cwdOf = async () => { throw new Error('lsof failed'); };
+    cwds.cwdOf = () => Promise.reject(new Error('lsof failed'));
     const logger = new MemoryLogger();
     const uc = new DetectAgentTerminals({
       terminals: new FakeTerminalGateway([
@@ -113,7 +113,7 @@ describe('DetectAgentTerminals', () => {
   it('does not run cpu lookups when there are no agents', async () => {
     const cpu = new FakeCpuTimeReader();
     let lookups = 0;
-    cpu.cpuSecondsOf = async () => { lookups++; return new Map(); };
+    cpu.cpuSecondsOf = () => { lookups++; return Promise.resolve(new Map<number, number>()); };
     const uc = new DetectAgentTerminals({
       terminals: new FakeTerminalGateway([{ id: 'a', name: 'a', shellPid: 10 }]),
       processes: new FakeProcessSnapshot([p(10, 1, 'zsh')]),
@@ -148,7 +148,9 @@ describe('DetectAgentTerminals', () => {
       ['t3', undefined, 'none'],
       ['t4', '/proc41', 'process'],
     ]);
-    expect('cwd' in detected[2]).toBe(false);
+    const third = detected[2];
+    if (third === undefined) throw new Error('expected a third detected terminal');
+    expect('cwd' in third).toBe(false);
   });
 
   it('reports one entry per terminal and agent across terminals', async () => {
@@ -160,7 +162,7 @@ describe('DetectAgentTerminals', () => {
     const { detected, trace } = await uc.execute();
     expect(detected.map((d) => `${d.terminalId}:${d.agentId}`)).toEqual(['a:claude', 'a:opencode', 'b:opencode']);
     expect(trace.processCount).toBe(5);
-    expect(trace.terminals[0].descendantCount).toBe(3);
+    expect(trace.terminals[0]?.descendantCount).toBe(3);
   });
 
   it('propagates snapshot errors', async () => {
@@ -179,7 +181,7 @@ describe('DetectAgentTerminals', () => {
     expect(text).not.toContain('hunter2');
     expect(text).not.toContain('abc ');
     expect(text).not.toContain('ABCDEFGHIJKL123');
-    expect(trace.terminals[0].matches[0].args).toContain('--token ***');
+    expect(trace.terminals[0]?.matches[0]?.args).toContain('--token ***');
   });
   it('reports activity from CPU time of the agent and its children across polls', async () => {
     const cpu = new FakeCpuTimeReader(new Map([[11, 1], [12, 1]]));
@@ -197,7 +199,7 @@ describe('DetectAgentTerminals', () => {
 
   it('still detects agents when the CPU lookup fails', async () => {
     const cpu = new FakeCpuTimeReader();
-    cpu.cpuSecondsOf = async () => { throw new Error('boom'); };
+    cpu.cpuSecondsOf = () => Promise.reject(new Error('boom'));
     const { uc } = setup({
       terminals: [{ id: 't', name: 't', shellPid: 10 }],
       processes: [p(10, 1, 'bash'), p(11, 10, 'claude')],
@@ -222,7 +224,7 @@ describe('DetectAgentTerminals', () => {
       cwds: [[10, '/s'], [11, '/w'], [20, '/g']],
     });
     await uc.execute();
-    cwds.cwdOf = async () => { throw new Error('lsof timed out'); };
+    cwds.cwdOf = () => Promise.reject(new Error('lsof timed out'));
     const { detected, others } = await uc.execute();
     expect(detected[0]?.cwd).toBe('/w');
     expect(others[0]?.cwd).toBe('/g');

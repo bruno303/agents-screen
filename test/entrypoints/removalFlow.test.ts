@@ -20,13 +20,13 @@ class ScriptedUi implements RemovalUi {
   warnings: string[] = [];
   edited = 0;
   constructor(private answers: (string | undefined)[]) {}
-  async confirm(prompt: Prompt): Promise<string | undefined> {
+  confirm(prompt: Prompt): Promise<string | undefined> {
     this.prompts.push(prompt);
-    return this.answers.shift();
+    return Promise.resolve(this.answers.shift());
   }
   info(message: string): void { this.infos.push(message); }
   warn(message: string): void { this.warnings.push(message); }
-  async editScripts(): Promise<void> { this.edited++; }
+  editScripts(): Promise<void> { this.edited++; return Promise.resolve(); }
 }
 
 function setup(answers: (string | undefined)[], policy: DeleteBranchPolicy = 'ask') {
@@ -51,7 +51,7 @@ function setup(answers: (string | undefined)[], policy: DeleteBranchPolicy = 'as
   let refreshed = 0;
   const run = ({ branch = 'feat', agentTerminalIds = [] }: { branch?: string; agentTerminalIds?: readonly string[] } = {}) =>
     removeWorktreeFlow(
-      { removeWorktree, deleteBranch, scripts, removalPolicy, findTerminals, worktreePaths: () => worktreePaths, git, settings, ui, logger, refreshWorktrees: async () => { refreshed++; } },
+      { removeWorktree, deleteBranch, scripts, removalPolicy, findTerminals, worktreePaths: () => worktreePaths, git, settings, ui, logger, refreshWorktrees: () => { refreshed++; return Promise.resolve(); } },
       { repoPath: '/p/app', worktree: wt('/p/wt', { branch }), agentTerminalIds },
     );
   return { writer, git, config, runner, ui, terminals, cwds, paths, worktreePaths, run, refreshed: () => refreshed };
@@ -117,7 +117,7 @@ describe('removeWorktreeFlow', () => {
 
     it('still prompts when the refs cannot be read', async () => {
       const { git, ui, run } = setup([REMOVE]);
-      git.listRefs = async () => { throw new Error('boom'); };
+      git.listRefs = () => Promise.reject(new Error('boom'));
       await run();
       expect(ui.prompts[0]?.buttons).toEqual([REMOVE, REMOVE_WITH_BRANCH]);
     });

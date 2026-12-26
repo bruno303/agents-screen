@@ -26,7 +26,7 @@ function isNonEmptyString(v: unknown): v is string {
 }
 
 function stringArray(v: unknown): string[] | undefined {
-  return Array.isArray(v) && v.every((x) => typeof x === 'string') ? (v as string[]) : undefined;
+  return Array.isArray(v) && v.every((x) => typeof x === 'string') ? v : undefined;
 }
 
 export function parseAgentDefinitions(value: unknown): { agents: AgentDefinition[]; errors: string[] } {

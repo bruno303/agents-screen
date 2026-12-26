@@ -17,9 +17,9 @@ export class AgentActivityDecorations implements vscode.FileDecorationProvider, 
   provideFileDecoration(uri: vscode.Uri): vscode.FileDecoration | undefined {
     if (uri.scheme !== ACTIVITY_SCHEME) return undefined;
     if (uri.query === 'working') {
-      return { badge: '●', tooltip: 'Agent is working', color: new vscode.ThemeColor('charts.green') };
+      return new vscode.FileDecoration('●', 'Agent is working', new vscode.ThemeColor('charts.green'));
     }
-    return { tooltip: 'Agent is idle', color: new vscode.ThemeColor('descriptionForeground') };
+    return new vscode.FileDecoration(undefined, 'Agent is idle', new vscode.ThemeColor('descriptionForeground'));
   }
 
   refresh(): void {

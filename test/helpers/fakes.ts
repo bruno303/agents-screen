@@ -25,26 +25,27 @@ export class FakeGit implements GitGateway {
   // name -> message; any other name is valid.
   invalidNames = new Map<string, string>();
   validated: string[] = [];
-  async listRefs(_repoPath: string): Promise<RepoRefs> { return this.refs; }
+  listRefs(_repoPath: string): Promise<RepoRefs> { return Promise.resolve(this.refs); }
   // branch -> result per attempt; absent means `deleted`.
   branchResults = new Map<string, BranchDeletion>();
   deletedBranches: { repoPath: string; branch: string; force: boolean }[] = [];
-  async deleteBranch(repoPath: string, branch: string, options: { force: boolean }): Promise<BranchDeletion> {
+  deleteBranch(repoPath: string, branch: string, options: { force: boolean }): Promise<BranchDeletion> {
     this.deletedBranches.push({ repoPath, branch, force: options.force });
     const result = this.branchResults.get(branch) ?? { status: 'deleted' as const };
     // A forced attempt succeeds, as in git.
-    return options.force && result.status === 'notMerged' ? { status: 'deleted' } : result;
+    const outcome: BranchDeletion = options.force && result.status === 'notMerged' ? { status: 'deleted' } : result;
+    return Promise.resolve(outcome);
   }
   // Worktree paths with uncommitted changes; `statusFailure` makes the check itself fail.
   dirty = new Set<string>();
   statusFailure: Error | undefined;
-  async hasChanges(worktreePath: string): Promise<boolean> {
-    if (this.statusFailure) throw this.statusFailure;
-    return this.dirty.has(worktreePath);
+  hasChanges(worktreePath: string): Promise<boolean> {
+    if (this.statusFailure) return Promise.reject(this.statusFailure);
+    return Promise.resolve(this.dirty.has(worktreePath));
   }
-  async validateBranchName(_repoPath: string, name: string): Promise<string | undefined> {
+  validateBranchName(_repoPath: string, name: string): Promise<string | undefined> {
     this.validated.push(name);
-    return this.invalidNames.get(name);
+    return Promise.resolve(this.invalidNames.get(name));
   }
 
   // path -> worktrees (primary first); missing key => not a repository.
@@ -78,22 +79,23 @@ export class FakeWriter implements WorktreeWriter {
   created: ({ repoPath: string } & WorktreeCreation)[] = [];
   removed: { repoPath: string; worktreePath: string; label: string; force: boolean }[] = [];
   error: Error | undefined;
-  async create(repoPath: string, request: WorktreeCreation): Promise<string> {
-    if (this.error) throw this.error;
+  create(repoPath: string, request: WorktreeCreation): Promise<string> {
+    if (this.error) return Promise.reject(this.error);
     this.created.push({ repoPath, ...request });
-    return `${repoPath}.worktrees/${request.branch.replaceAll('/', '-')}`;
+    return Promise.resolve(`${repoPath}.worktrees/${request.branch.replaceAll('/', '-')}`);
   }
-  async remove(repoPath: string, worktreePath: string, label: string, force: boolean): Promise<void> {
-    if (this.error) throw this.error;
+  remove(repoPath: string, worktreePath: string, label: string, force: boolean): Promise<void> {
+    if (this.error) return Promise.reject(this.error);
     this.removed.push({ repoPath, worktreePath, label, force });
+    return Promise.resolve();
   }
 }
 
 export class FakeStore implements ProjectStore {
   constructor(public paths: string[] = []) {}
-  async list(): Promise<string[]> { return [...this.paths]; }
-  async add(path: string): Promise<void> { this.paths.push(path); }
-  async remove(path: string): Promise<void> { this.paths = this.paths.filter((p) => p !== path); }
+  list(): Promise<string[]> { return Promise.resolve([...this.paths]); }
+  add(path: string): Promise<void> { this.paths.push(path); return Promise.resolve(); }
+  remove(path: string): Promise<void> { this.paths = this.paths.filter((p) => p !== path); return Promise.resolve(); }
 }
 
 export class FakeWorkspace extends Emitter implements WorkspaceFolders {
@@ -103,12 +105,12 @@ export class FakeWorkspace extends Emitter implements WorkspaceFolders {
 
 export class FakePaths implements PathResolver {
   constructor(private readonly map: Record<string, string> = {}) {}
-  async realpath(path: string): Promise<string> { return this.map[path] ?? path; }
+  realpath(path: string): Promise<string> { return Promise.resolve(this.map[path] ?? path); }
 }
 
 export class FakeTerminals implements TerminalOpener {
   opened: { name: string; cwd: string; location: TerminalLocation; maximizePanel: boolean }[] = [];
-  async open(request: { name: string; cwd: string; location: TerminalLocation; maximizePanel: boolean }): Promise<void> { this.opened.push(request); }
+  open(request: { name: string; cwd: string; location: TerminalLocation; maximizePanel: boolean }): Promise<void> { this.opened.push(request); return Promise.resolve(); }
 }
 
 export class FakeSettings extends Emitter implements Settings {
@@ -126,26 +128,26 @@ export class FakeProcessSnapshot implements ProcessSnapshotProvider {
   calls = 0;
   error: Error | undefined;
   constructor(public processes: ProcessInfo[] = []) {}
-  async snapshot(): Promise<ProcessInfo[]> {
+  snapshot(): Promise<ProcessInfo[]> {
     this.calls++;
-    if (this.error) throw this.error;
-    return this.processes;
+    if (this.error) return Promise.reject(this.error);
+    return Promise.resolve(this.processes);
   }
 }
 
 export class FakeCpuTimeReader implements CpuTimeReader {
   constructor(public seconds = new Map<number, number>()) {}
-  async cpuSecondsOf(pids: number[]): Promise<Map<number, number>> {
-    return new Map(pids.flatMap((pid) => (this.seconds.has(pid) ? [[pid, this.seconds.get(pid) as number] as [number, number]] : [])));
+  cpuSecondsOf(pids: number[]): Promise<Map<number, number>> {
+    return Promise.resolve(new Map(pids.flatMap((pid) => (this.seconds.has(pid) ? [[pid, this.seconds.get(pid) as number] as [number, number]] : []))));
   }
 }
 
 export class FakeCwdResolver implements CwdResolver {
   calls: number[][] = [];
   constructor(public cwds = new Map<number, string>()) {}
-  async cwdOf(pids: number[]): Promise<Map<number, string>> {
+  cwdOf(pids: number[]): Promise<Map<number, string>> {
     this.calls.push([...pids]);
-    return new Map(pids.flatMap((pid) => (this.cwds.has(pid) ? [[pid, this.cwds.get(pid) as string] as [number, string]] : [])));
+    return Promise.resolve(new Map(pids.flatMap((pid) => (this.cwds.has(pid) ? [[pid, this.cwds.get(pid) as string] as [number, string]] : []))));
   }
 }
 
@@ -153,7 +155,7 @@ export class FakeTerminalGateway extends Emitter implements TerminalGateway {
   focused: string[] = [];
   disposed: string[] = [];
   constructor(public terminals: TerminalSnapshot[] = []) { super(); }
-  async list(): Promise<TerminalSnapshot[]> { return this.terminals; }
+  list(): Promise<TerminalSnapshot[]> { return Promise.resolve(this.terminals); }
   focus(terminalId: string): boolean {
     this.focused.push(terminalId);
     return this.terminals.some((t) => t.id === terminalId);
@@ -172,16 +174,16 @@ export class MemoryLogger implements Logger {
 }
 
 export class FakeScriptConfig implements ScriptConfigSource {
-  constructor(public text: string | undefined = undefined, public readError: Error | undefined = undefined) {}
+  constructor(public text?: string, public readError?: Error) {}
   created: string[] = [];
   location(): string { return '/cfg/scripts.json'; }
-  async readText(): Promise<string | undefined> {
-    if (this.readError) throw this.readError;
-    return this.text;
+  readText(): Promise<string | undefined> {
+    if (this.readError) return Promise.reject(this.readError);
+    return Promise.resolve(this.text);
   }
-  async ensureExists(template: string): Promise<string> {
+  ensureExists(template: string): Promise<string> {
     this.created.push(template);
-    return this.location();
+    return Promise.resolve(this.location());
   }
 }
 
@@ -189,9 +191,9 @@ export class FakeScriptRunner implements ScriptRunner {
   runs: Parameters<ScriptRunner['run']>[0][] = [];
   result: ScriptRun = { exitCode: 0 };
   error: Error | undefined;
-  async run(request: Parameters<ScriptRunner['run']>[0]): Promise<ScriptRun> {
+  run(request: Parameters<ScriptRunner['run']>[0]): Promise<ScriptRun> {
     this.runs.push(request);
-    if (this.error) throw this.error;
-    return this.result;
+    if (this.error) return Promise.reject(this.error);
+    return Promise.resolve(this.result);
   }
 }

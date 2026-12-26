@@ -5,7 +5,7 @@ import { runFile, type RunFile } from '../exec/runFile';
 export function parsePsCpuTime(text: string): number | undefined {
   const m = /^(?:(\d+)-)?([\d:]+(?:\.\d+)?)$/.exec(text);
   if (!m) return undefined;
-  const parts = m[2].split(':').map(Number);
+  const parts = (m[2] ?? '').split(':').map(Number);
   if (parts.some((n) => !Number.isFinite(n))) return undefined;
   const seconds = parts.reduce((total, n) => total * 60 + n, 0);
   return seconds + Number(m[1] ?? 0) * 86400;
@@ -15,7 +15,7 @@ export function parsePsCpuTimes(stdout: string): Map<number, number> {
   const result = new Map<number, number>();
   for (const line of stdout.split('\n')) {
     const m = /^\s*(\d+)\s+(\S+)\s*$/.exec(line);
-    const seconds = m ? parsePsCpuTime(m[2]) : undefined;
+    const seconds = m ? parsePsCpuTime(m[2] ?? '') : undefined;
     if (m && seconds !== undefined) result.set(Number(m[1]), seconds);
   }
   return result;

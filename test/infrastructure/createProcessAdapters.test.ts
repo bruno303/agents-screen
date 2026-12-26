@@ -8,7 +8,7 @@ import { PsCpuTimeReader } from '../../src/infrastructure/process/psCpuTime';
 import { PsProcessSnapshotProvider } from '../../src/infrastructure/process/psSnapshot';
 
 function fakeRun(): RunFile {
-  return vi.fn(async () => ({ code: 0, stdout: '', stderr: '' }));
+  return vi.fn(() => Promise.resolve({ code: 0, stdout: '', stderr: '' }));
 }
 
 describe('createProcessAdapters', () => {

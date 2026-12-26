@@ -15,6 +15,7 @@ describe('GitCliGateway worktree contents', () => {
     disposers.push(f.dispose);
     const gateway = new GitCliGateway(() => 'git');
     const tracked = mustGit(['ls-files'], f.main).split('\n')[0];
+    if (tracked === undefined) throw new Error('expected a tracked file');
     const original = await gateway.fileAtHead(f.main, tracked);
     expect(original).toBeDefined();
 
@@ -48,8 +49,8 @@ describe('GitCliGateway.hasChanges', () => {
   });
 
   it.each([
-    ['an untracked file', (dir: string) => writeFileSync(join(dir, 'new.txt'), 'x')],
-    ['a modified file', (dir: string) => writeFileSync(join(dir, 'README.md'), 'changed\n')],
+    ['an untracked file', (dir: string) => { writeFileSync(join(dir, 'new.txt'), 'x'); }],
+    ['a modified file', (dir: string) => { writeFileSync(join(dir, 'README.md'), 'changed\n'); }],
     ['a staged file', (dir: string) => { writeFileSync(join(dir, 'staged.txt'), 'x'); mustGit(['add', 'staged.txt'], dir); }],
   ])('is true with %s', async (_name, change) => {
     const f = createPrimaryWithLinked();

@@ -84,7 +84,7 @@ describe('FindWorktreeTerminals', () => {
         { id: 'none', name: 'c', shellPid: 30 },
       ],
     });
-    cwds.cwdOf = async () => { throw new Error('lsof failed'); };
+    cwds.cwdOf = () => Promise.reject(new Error('lsof failed'));
     expect(await uc.execute('/p/wt')).toEqual(['si', 'cr']);
   });
 

@@ -10,6 +10,6 @@ export class WorkspaceFolders implements WorkspaceFoldersPort {
   }
 
   onDidChange(listener: () => void): Disposable {
-    return vscode.workspace.onDidChangeWorkspaceFolders(() => listener());
+    return vscode.workspace.onDidChangeWorkspaceFolders(() => { listener(); });
   }
 }
