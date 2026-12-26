@@ -9,7 +9,7 @@ const project = { path: '/r/app', realPath: '/r/app', source: 'registry' as cons
 function policyReturning(value: boolean) {
   const calls: string[] = [];
   const policy: Pick<TerminalPolicy, 'maximizePanelOnOpen'> = {
-    async maximizePanelOnOpen(repoPath: string) { calls.push(repoPath); return value; },
+    maximizePanelOnOpen(repoPath: string) { calls.push(repoPath); return Promise.resolve(value); },
   };
   return { policy, calls };
 }

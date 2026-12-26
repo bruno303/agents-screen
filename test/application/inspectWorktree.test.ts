@@ -3,7 +3,10 @@ import type { WorktreeContents } from '../../src/application/ports';
 import { InspectWorktree } from '../../src/application/useCases/inspectWorktree';
 import type { ChangedFile } from '../../src/domain/changes';
 
-const contents = (changes: ChangedFile[]): WorktreeContents => ({ changes: async () => changes, fileAtHead: async () => undefined });
+const contents = (changes: ChangedFile[]): WorktreeContents => ({
+  changes: () => Promise.resolve(changes),
+  fileAtHead: () => Promise.resolve(undefined),
+});
 
 describe('InspectWorktree', () => {
   it('returns the changes with their totals', async () => {

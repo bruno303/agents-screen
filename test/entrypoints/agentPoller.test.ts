@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Settings, TerminalGateway } from '../../src/application/ports';
 import type { SidebarService } from '../../src/application/sidebarService';
 import { AgentPoller } from '../../src/entrypoints/vscode/agentPoller';
 import { FakeSettings, FakeTerminalGateway } from '../helpers/fakes';
@@ -29,7 +28,7 @@ function setup(pollMs = 3000, terminalCount = 1) {
   const terminals = new FakeTerminalGateway(Array.from({ length: terminalCount }, (_, i) => ({ id: `t${i}`, name: `t${i}` })));
   const settings = new FakeSettings();
   settings.pollMs = pollMs;
-  const poller = new AgentPoller(service, terminals as unknown as TerminalGateway, settings as unknown as Settings);
+  const poller = new AgentPoller(service, terminals, settings);
   return { poller, refreshAgents, terminals, settings };
 }
 

@@ -29,7 +29,7 @@ describe('ps parsers', () => {
       { pid: 2324590, ppid: 1, comm: 'opencode' },
       { pid: 2326770, ppid: 2324590, comm: 'opencode-pty' },
     ]);
-    expect(parsePsComm('  1 0 Some App Name\n')[0].comm).toBe('Some App Name');
+    expect(parsePsComm('  1 0 Some App Name\n')[0]?.comm).toBe('Some App Name');
   });
 
   it('parses command rows by pid', () => {
@@ -45,8 +45,8 @@ describe('ps parsers', () => {
 });
 
 describe('PsProcessSnapshotProvider', () => {
-  const runner = (comm: string, command: string): RunFile => async (_f, args) =>
-    ok(args.includes('pid=,ppid=,comm=') ? comm : command);
+  const runner = (comm: string, command: string): RunFile => (_f, args) =>
+    Promise.resolve(ok(args.includes('pid=,ppid=,comm=') ? comm : command));
 
   it('joins the two outputs by pid', async () => {
     const list = await new PsProcessSnapshotProvider(runner(LINUX_COMM, LINUX_COMMAND)).snapshot();
@@ -61,19 +61,19 @@ describe('PsProcessSnapshotProvider', () => {
 
   it('falls back to comm when args are missing', async () => {
     const list = await new PsProcessSnapshotProvider(runner(LINUX_COMM, '')).snapshot();
-    expect(list[0].args).toBe('claude');
+    expect(list[0]?.args).toBe('claude');
   });
 
   it('uses portable flags and a timeout', async () => {
     const seen: { args: string[]; timeoutMs: number }[] = [];
-    const run: RunFile = async (_f, args, o) => { seen.push({ args, timeoutMs: o.timeoutMs }); return ok(''); };
+    const run: RunFile = (_f, args, o) => { seen.push({ args, timeoutMs: o.timeoutMs }); return Promise.resolve(ok('')); };
     await new PsProcessSnapshotProvider(run).snapshot();
     expect(seen.map((s) => s.args.slice(0, 2))).toEqual([['-A', '-ww'], ['-A', '-ww']]);
     expect(seen.every((s) => s.timeoutMs === 5000)).toBe(true);
   });
 
   it('rejects when ps fails', async () => {
-    const run: RunFile = async () => ({ code: 1, stdout: '', stderr: 'boom' });
+    const run: RunFile = () => Promise.resolve({ code: 1, stdout: '', stderr: 'boom' });
     await expect(new PsProcessSnapshotProvider(run).snapshot()).rejects.toThrow(/boom/);
   });
 });

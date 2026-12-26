@@ -122,8 +122,8 @@ export function activate(context: vscode.ExtensionContext): TestApi | undefined 
   const headContent = vscode.workspace.registerTextDocumentContentProvider(HEAD_SCHEME, new HeadContentProvider(git));
 
   const writer = new GitExtensionWorktreeWriter(
-    tryGetGitApi,
-    vscode.Uri.file,
+    () => tryGetGitApi(),
+    (path) => vscode.Uri.file(path),
     (repoPath) => vscode.workspace.getConfiguration('git', vscode.Uri.file(repoPath)).get<string>('branchPrefix') ?? '',
   );
   const createWorktree = new CreateWorktree({ git, writer });

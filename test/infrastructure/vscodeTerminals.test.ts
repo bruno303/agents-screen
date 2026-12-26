@@ -44,7 +44,7 @@ describe('VscodeTerminals.open', () => {
       'show:a',
     ]);
     expect(stub.createdTerminals).toHaveLength(1);
-    expect(stub.createdTerminals[0].creationOptions).toEqual(expect.objectContaining({ name: 'a', cwd: '/a', location: 1 }));
+    expect(stub.createdTerminals[0]?.creationOptions).toEqual(expect.objectContaining({ name: 'a', cwd: '/a', location: 1 }));
   });
 
   it('runs no panel commands when maximizePanel is false', async () => {
@@ -58,7 +58,7 @@ describe('VscodeTerminals.open', () => {
     await new VscodeTerminals().open({ name: 'c', cwd: '/c', location: 'editor', maximizePanel: true });
     expect(stub.actions).toEqual(['show:c']);
     expect(stub.createdTerminals).toHaveLength(1);
-    expect(stub.createdTerminals[0].creationOptions).toEqual(expect.objectContaining({ location: 2 }));
+    expect(stub.createdTerminals[0]?.creationOptions).toEqual(expect.objectContaining({ location: 2 }));
   });
 
   it('does not interleave two concurrent opens', async () => {

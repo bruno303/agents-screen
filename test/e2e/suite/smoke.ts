@@ -20,7 +20,9 @@ const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout
 
 function runGit(args: string[]): Promise<void> {
   return new Promise((resolve) => {
-    execFile('git', args, { timeout: 10_000, maxBuffer: 1024 * 1024 }, () => resolve());
+    execFile('git', args, { timeout: 10_000, maxBuffer: 1024 * 1024 }, () => {
+      resolve();
+    });
   });
 }
 
@@ -124,9 +126,9 @@ async function openFromView(testApi: TestApi, count = 1): Promise<vscode.Termina
   assert.ok(node, 'no tree node for wt-feature');
   const before = new Set(vscode.window.terminals);
   await Promise.all(Array.from({ length: count }, () => vscode.commands.executeCommand('worktreeAgents.openTerminal', node)));
-  return waitFor('the opened terminals', async () => {
+  return waitFor('the opened terminals', () => {
     const fresh = vscode.window.terminals.filter((t) => !before.has(t));
-    return fresh.length >= count ? fresh : undefined;
+    return Promise.resolve(fresh.length >= count ? fresh : undefined);
   });
 }
 
@@ -157,8 +159,11 @@ export const tests: E2eTest[] = [
       const project = fixtureProject(testApi);
       assert.equal(project.project.source, 'workspace');
       assert.equal(project.worktrees.length, 2);
-      assert.equal(project.worktrees[0].worktree.isPrimary, true);
-      assert.ok(project.worktrees[1].worktree.path.endsWith('wt-feature'));
+      const [primary, second] = project.worktrees;
+      assert.ok(primary, 'the primary worktree is missing');
+      assert.ok(second, 'the wt-feature worktree is missing');
+      assert.equal(primary.worktree.isPrimary, true);
+      assert.ok(second.worktree.path.endsWith('wt-feature'));
     },
   },
   {
@@ -170,7 +175,7 @@ export const tests: E2eTest[] = [
       assert.ok(node, 'no tree node for wt-feature');
       const before = new Set(vscode.window.terminals);
       await vscode.commands.executeCommand('worktreeAgents.openTerminal', node);
-      const terminal = await waitFor('the new terminal', async () => vscode.window.terminals.find((t) => !before.has(t)));
+      const terminal = await waitFor('the new terminal', () => Promise.resolve(vscode.window.terminals.find((t) => !before.has(t))));
       const cwd = (terminal.creationOptions as vscode.TerminalOptions).cwd;
       const cwdPath = typeof cwd === 'string' ? cwd : cwd?.fsPath;
       assert.equal(cwdPath && realpathSync(cwdPath), worktree.realPath);
@@ -192,7 +197,7 @@ export const tests: E2eTest[] = [
       });
 
       await vscode.commands.executeCommand('worktreeAgents.focusTerminal', agent.terminalId);
-      await waitFor('the terminal to be active', async () => (vscode.window.activeTerminal === terminal ? true : undefined), 5_000);
+      await waitFor('the terminal to be active', () => Promise.resolve(vscode.window.activeTerminal === terminal ? true : undefined), 5_000);
       assert.ok(claudeAgent(testApi, agent.terminalId));
 
       terminal.sendText('\u0003', false);
@@ -217,7 +222,7 @@ export const tests: E2eTest[] = [
       try {
         const beforeOpen = new Set(vscode.window.terminals);
         await vscode.commands.executeCommand('worktreeAgents.openTerminal', node);
-        genericTerminal = await waitFor('the new terminal in wt-feature', async () => vscode.window.terminals.find((t) => !beforeOpen.has(t)));
+        genericTerminal = await waitFor('the new terminal in wt-feature', () => Promise.resolve(vscode.window.terminals.find((t) => !beforeOpen.has(t))));
         const row = await waitFor('the generic row for the new terminal', async () => {
           await testApi.refreshAgents();
           return featureWorktree(testApi).terminals.find((t) => !known.has(t.terminalId));
@@ -233,7 +238,7 @@ export const tests: E2eTest[] = [
         assert.ok(!listed.some((t) => t.terminalName === outsideName), 'a terminal outside every worktree is listed');
 
         await vscode.commands.executeCommand('worktreeAgents.focusTerminal', row.terminalId);
-        await waitFor('the generic terminal to be active', async () => (vscode.window.activeTerminal === genericTerminal ? true : undefined), 5_000);
+        await waitFor('the generic terminal to be active', () => Promise.resolve(vscode.window.activeTerminal === genericTerminal ? true : undefined), 5_000);
 
         genericTerminal.sendText(`"${join(env('WA_E2E_FAKEBIN'), 'claude')}" "${env('WA_E2E_HOLD')}"`);
         await waitFor('the claude agent to take over the terminal', async () => {
@@ -288,7 +293,7 @@ export const tests: E2eTest[] = [
       try {
         const beforeFirst = new Set(vscode.window.terminals);
         await vscode.commands.executeCommand('worktreeAgents.openTerminal', createdNode);
-        const agentTerminal = await waitFor('the first terminal in the created worktree', async () => vscode.window.terminals.find((t) => !beforeFirst.has(t)));
+        const agentTerminal = await waitFor('the first terminal in the created worktree', () => Promise.resolve(vscode.window.terminals.find((t) => !beforeFirst.has(t))));
         createdTerminals.push(agentTerminal);
         agentTerminal.sendText(`"${join(env('WA_E2E_FAKEBIN'), 'claude')}" "${env('WA_E2E_HOLD')}"`);
         await waitFor('a Claude Code agent under the created worktree', async () => {
@@ -299,21 +304,21 @@ export const tests: E2eTest[] = [
 
         const beforeSecond = new Set(vscode.window.terminals);
         await vscode.commands.executeCommand('worktreeAgents.openTerminal', testApi.worktreeNode(created));
-        const secondTerminal = await waitFor('the second terminal in the created worktree', async () => vscode.window.terminals.find((t) => !beforeSecond.has(t)));
+        const secondTerminal = await waitFor('the second terminal in the created worktree', () => Promise.resolve(vscode.window.terminals.find((t) => !beforeSecond.has(t))));
         createdTerminals.push(secondTerminal);
 
         const mainNode = testApi.worktreeNode(main);
         assert.ok(mainNode, 'no tree node for the primary worktree');
         const beforeOutside = new Set(vscode.window.terminals);
         await vscode.commands.executeCommand('worktreeAgents.openTerminal', mainNode);
-        outsideTerminal = await waitFor('the outside terminal in the primary worktree', async () => vscode.window.terminals.find((t) => !beforeOutside.has(t)));
+        outsideTerminal = await waitFor('the outside terminal in the primary worktree', () => Promise.resolve(vscode.window.terminals.find((t) => !beforeOutside.has(t))));
 
         await testApi.removeWorktree(main, created, { deleteBranch: true, closeTerminals: true });
 
-        await waitFor('the created worktree terminals to close', async () =>
-          createdTerminals.every((t) => !vscode.window.terminals.includes(t)) ? true : undefined);
-        assert.ok(outsideTerminal && vscode.window.terminals.includes(outsideTerminal), 'the outside terminal was closed');
-        await waitFor('the created worktree folder to be removed', async () => (existsSync(created) ? undefined : true));
+        await waitFor('the created worktree terminals to close', () =>
+          Promise.resolve(createdTerminals.every((t) => !vscode.window.terminals.includes(t)) ? true : undefined));
+        assert.ok(vscode.window.terminals.includes(outsideTerminal), 'the outside terminal was closed');
+        await waitFor('the created worktree folder to be removed', () => Promise.resolve(existsSync(created) ? undefined : true));
       } finally {
         for (const terminal of [...createdTerminals, ...(outsideTerminal ? [outsideTerminal] : [])]) {
           if (vscode.window.terminals.includes(terminal)) terminal.dispose();
@@ -482,6 +487,7 @@ export const tests: E2eTest[] = [
       try {
         const small = await restoredRows(reference);
         const [opened] = await openFromView(testApi);
+        assert.ok(opened, 'no terminal was opened');
         created.push(opened);
         await sleep(2000);
         const rows = await rowsOf(opened);
@@ -501,6 +507,7 @@ export const tests: E2eTest[] = [
         writeScriptsConfig({ default: { maximizePanelOnOpen: true } });
         const small = await restoredRows(reference);
         const [opened] = await openFromView(testApi);
+        assert.ok(opened, 'no terminal was opened');
         created.push(opened);
         await waitForMaximized(opened, small);
       } finally {
@@ -518,10 +525,12 @@ export const tests: E2eTest[] = [
         writeScriptsConfig({ default: { maximizePanelOnOpen: true } });
         const small = await restoredRows(reference);
         const [first] = await openFromView(testApi);
+        assert.ok(first, 'no first terminal was opened');
         created.push(first);
         await waitForMaximized(first, small);
 
         const [second] = await openFromView(testApi);
+        assert.ok(second, 'no second terminal was opened');
         created.push(second);
         await waitForMaximized(second, small);
         await sleep(2000);
@@ -544,6 +553,7 @@ export const tests: E2eTest[] = [
         await vscode.commands.executeCommand('workbench.action.closePanel');
         await sleep(1000);
         const [opened] = await openFromView(testApi);
+        assert.ok(opened, 'no terminal was opened');
         created.push(opened);
         await waitForMaximized(opened, small);
       } finally {
@@ -560,6 +570,7 @@ export const tests: E2eTest[] = [
       try {
         // Started without the option, so the agent exists before the setting is turned on.
         const [opened] = await openFromView(testApi);
+        assert.ok(opened, 'no terminal was opened');
         created.push(opened);
         opened.sendText(`"${join(env('WA_E2E_FAKEBIN'), 'claude')}" "${env('WA_E2E_HOLD')}"`);
         const agent = await waitFor('a Claude Code agent under wt-feature', async () => {
@@ -590,6 +601,7 @@ export const tests: E2eTest[] = [
         writeScriptsConfig({ default: { maximizePanelOnOpen: true }, projects: { [main]: { maximizePanelOnOpen: false } } });
         const small = await restoredRows(reference);
         const [opened] = await openFromView(testApi);
+        assert.ok(opened, 'no terminal was opened');
         created.push(opened);
         await sleep(2000);
         const rows = await rowsOf(opened);
@@ -610,6 +622,7 @@ export const tests: E2eTest[] = [
         writeScriptsConfig({ default: { maximizePanelOnOpen: true } });
         const small = await restoredRows(reference);
         const [opened] = await openFromView(testApi);
+        assert.ok(opened, 'no terminal was opened');
         created.push(opened);
         assert.equal((opened.creationOptions as vscode.TerminalOptions).location, vscode.TerminalLocation.Editor);
         await sleep(2000);
@@ -632,6 +645,7 @@ export const tests: E2eTest[] = [
         const opened = await openFromView(testApi, 2);
         created.push(...opened);
         const last = opened[opened.length - 1];
+        assert.ok(last, 'no terminal was opened');
         await waitForMaximized(last, small);
         await sleep(2000);
         const rows = await rowsOf(last);

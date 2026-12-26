@@ -3,10 +3,10 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-export interface GitRun { code: number; stdout: string; stderr: string }
+interface GitRun { code: number; stdout: string; stderr: string }
 
 /** Runs git with the user/system configuration isolated from the host. */
-export function git(args: string[], cwd: string): GitRun {
+function git(args: string[], cwd: string): GitRun {
   const result = spawnSync('git', args, {
     cwd,
     encoding: 'utf8',
@@ -55,7 +55,7 @@ function initRepo(dir: string): void {
 }
 
 function fixture(root: string, main: string): Fixture {
-  return { root, main, dispose: () => rmSync(root, { recursive: true, force: true }) };
+  return { root, main, dispose: () => { rmSync(root, { recursive: true, force: true }); } };
 }
 
 export interface LinkedFixture extends Fixture { worktree: string }
@@ -126,5 +126,5 @@ export function createSymlinkedRepo(): SymlinkFixture {
 
 export function createTempDir(prefix = 'wa-test-'): { path: string; dispose: () => void } {
   const path = mkdtempSync(join(tmpdir(), prefix));
-  return { path, dispose: () => rmSync(path, { recursive: true, force: true }) };
+  return { path, dispose: () => { rmSync(path, { recursive: true, force: true }); } };
 }

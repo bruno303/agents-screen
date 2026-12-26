@@ -10,6 +10,7 @@ test/**
 AGENTS.md
 esbuild.mjs
 eslint.config.mjs
+knip.json
 vitest.config.mts
 tsconfig.json
 node_modules/**

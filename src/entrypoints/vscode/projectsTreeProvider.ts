@@ -68,7 +68,7 @@ export class ProjectsTreeProvider implements vscode.TreeDataProvider<TreeNode>, 
 function toTreeItem(d: NodeDescriptor, mediaUri: vscode.Uri): vscode.TreeItem {
   const item = new vscode.TreeItem(d.label, COLLAPSIBLE[d.collapsible]);
   item.id = d.id;
-  item.description = d.description;
+  if (d.description !== undefined) item.description = d.description;
   item.tooltip = d.tooltip;
   item.iconPath = d.icon.logo
     ? vscode.Uri.joinPath(mediaUri, 'agents', `${d.icon.logo}.svg`)

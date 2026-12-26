@@ -30,7 +30,7 @@ const createdPanels: InspectorPanel[] = [];
 
 function setup() {
   const logger = new MemoryLogger();
-  const execute = vi.fn(async (_path: string): Promise<WorktreeInspection> => inspection());
+  const execute = vi.fn((_path: string): Promise<WorktreeInspection> => Promise.resolve(inspection()));
   const inspect = { execute } as unknown as InspectWorktree;
   const panel = new InspectorPanel(inspect, logger);
   createdPanels.push(panel);
@@ -56,8 +56,8 @@ afterEach(() => {
 
 describe('HeadContentProvider', () => {
   it('reads HEAD content using the URI query as worktree and the path without its leading slash', async () => {
-    const fileAtHead = vi.fn(async (_worktree: string, _relativePath: string): Promise<string | undefined> => 'old content');
-    const contents = { changes: vi.fn(async () => []), fileAtHead } as unknown as WorktreeContents;
+    const fileAtHead = vi.fn((_worktree: string, _relativePath: string): Promise<string | undefined> => Promise.resolve('old content'));
+    const contents = { changes: vi.fn(() => Promise.resolve([])), fileAtHead } as unknown as WorktreeContents;
     const provider = new HeadContentProvider(contents);
     const uri = vscode.Uri.from({ scheme: HEAD_SCHEME, path: '/src/file.ts', query: '/repo/wt' });
 
@@ -66,8 +66,8 @@ describe('HeadContentProvider', () => {
   });
 
   it('returns an empty string when the file has no content at HEAD', async () => {
-    const fileAtHead = vi.fn(async (_worktree: string, _relativePath: string): Promise<string | undefined> => undefined);
-    const contents = { changes: vi.fn(async () => []), fileAtHead } as unknown as WorktreeContents;
+    const fileAtHead = vi.fn((_worktree: string, _relativePath: string): Promise<string | undefined> => Promise.resolve(undefined));
+    const contents = { changes: vi.fn(() => Promise.resolve([])), fileAtHead } as unknown as WorktreeContents;
     const provider = new HeadContentProvider(contents);
     const uri = vscode.Uri.from({ scheme: HEAD_SCHEME, path: '/src/missing.ts', query: '/repo/wt' });
 

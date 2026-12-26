@@ -79,11 +79,13 @@ describe('existingBranchOptions', () => {
 
   it('filters branches used by primary, linked and prunable worktrees but ignores detached ones', () => {
     const refs = { localBranches: ['main', 'linked', 'prunable', 'free'], remoteBranches: [] };
+    const detached = wt('/p/detached', { detached: true });
+    delete detached.branch;
     const worktrees = [
       wt('/p/main', { branch: 'main', isPrimary: true }),
       wt('/p/linked', { branch: 'linked' }),
       wt('/p/prunable', { branch: 'prunable', prunable: true }),
-      wt('/p/detached', { branch: undefined, detached: true }),
+      detached,
     ];
     expect(existingBranchOptions(refs, worktrees)).toEqual([{ branch: 'free' }]);
   });

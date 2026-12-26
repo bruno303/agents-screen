@@ -13,7 +13,7 @@ export type TreeNode =
   | { kind: 'terminal'; terminal: GenericTerminal; parent: WorktreeParent };
 
 // Where a worktree's rows hang, so getParent works without searching by id.
-export interface WorktreeParent { projectRealPath: string; worktreeRealPath: string }
+interface WorktreeParent { projectRealPath: string; worktreeRealPath: string }
 
 export interface NodeDescriptor {
   id: string;
@@ -76,7 +76,7 @@ export function parentOf(node: TreeNode, model: SidebarModel): TreeNode | undefi
   }
 }
 
-export function nodeId(node: TreeNode): string {
+function nodeId(node: TreeNode): string {
   switch (node.kind) {
     case 'project':
       return `project:${node.project.project.realPath}`;
@@ -125,7 +125,7 @@ export function describeNode(node: TreeNode, ctx: { home: string }): NodeDescrip
       return {
         id,
         label: worktreeLabel(worktree),
-        description: parts.length > 0 ? parts.join(' · ') : undefined,
+        ...(parts.length > 0 ? { description: parts.join(' · ') } : {}),
         tooltip: worktree.path,
         icon: worktree.isPrimary ? { id: 'root-folder', color: 'charts.yellow' } : { id: 'git-branch', color: 'charts.green' },
         contextValue,

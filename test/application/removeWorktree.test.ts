@@ -210,14 +210,14 @@ describe('DeleteBranch', () => {
 
   it('reports a thrown error as a failed outcome', async () => {
     const git = new FakeGit();
-    git.listRefs = async () => { throw new Error('no repo'); };
+    git.listRefs = () => Promise.reject(new Error('no repo'));
     expect(await new DeleteBranch({ git }).execute({ repoPath: '/p/app', branch: 'feat', force: false }))
       .toEqual({ branch: 'feat', status: 'failed', message: 'no repo' });
   });
 
   describe('uncommitted changes', () => {
     const request = { repoPath: '/p/app', worktree: wt('/p/wt', { branch: 'feat' }), label: 'feat' };
-    const teardown = (config: { text: string | undefined }) => { config.text = JSON.stringify({ default: { teardown: ['echo bye'] } }); };
+    const teardown = (config: FakeScriptConfig) => { config.text = JSON.stringify({ default: { teardown: ['echo bye'] } }); };
 
     it('stops before the teardown and before the writer', async () => {
       const { writer, git, config, runner, useCase } = setup();

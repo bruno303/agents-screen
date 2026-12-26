@@ -18,13 +18,13 @@ describe('parseLsofCwd', () => {
 
 describe('LsofCwdResolver', () => {
   it('accepts a non-zero exit when stdout has data and omits missing pids', async () => {
-    const run: RunFile = async () => ({ code: 1, stdout: 'p10\nn/a\n', stderr: '' });
+    const run: RunFile = () => Promise.resolve({ code: 1, stdout: 'p10\nn/a\n', stderr: '' });
     expect(await new LsofCwdResolver(run).cwdOf([10, 11])).toEqual(new Map([[10, '/a']]));
   });
 
   it('returns empty on failure without data and makes no call for no pids', async () => {
     let calls = 0;
-    const run: RunFile = async () => { calls++; return { code: 1, stdout: '', stderr: 'x' }; };
+    const run: RunFile = () => { calls++; return Promise.resolve({ code: 1, stdout: '', stderr: 'x' }); };
     expect((await new LsofCwdResolver(run).cwdOf([1])).size).toBe(0);
     await new LsofCwdResolver(run).cwdOf([]);
     expect(calls).toBe(1);

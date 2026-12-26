@@ -20,6 +20,12 @@ const trace: DetectionTrace = {
   ],
 };
 
+function firstTerminal(): DetectionTrace['terminals'][number] {
+  const terminal = trace.terminals[0];
+  if (terminal === undefined) throw new Error('expected a terminal in the trace fixture');
+  return terminal;
+}
+
 describe('formatDetectionTrace', () => {
   it('says so when nothing ran yet', () => {
     expect(formatDetectionTrace(undefined)).toBe('No detection has run yet.');
@@ -39,7 +45,7 @@ describe('formatDetectionTrace', () => {
   it('masks secrets even in a trace that was not redacted upstream', () => {
     const leaky: DetectionTrace = {
       ...trace,
-      terminals: [{ ...trace.terminals[0], matches: [{ agentId: 'claude', pid: 1, args: 'claude --token abc123 sk-abcdefghijkl' }] }],
+      terminals: [{ ...firstTerminal(), matches: [{ agentId: 'claude', pid: 1, args: 'claude --token abc123 sk-abcdefghijkl' }] }],
     };
     const text = formatDetectionTrace(leaky);
     expect(text).not.toContain('abc123');
@@ -50,7 +56,7 @@ describe('formatDetectionTrace', () => {
   it('truncates very long command lines', () => {
     const long: DetectionTrace = {
       ...trace,
-      terminals: [{ ...trace.terminals[0], matches: [{ agentId: 'claude', pid: 1, args: 'x'.repeat(500) }] }],
+      terminals: [{ ...firstTerminal(), matches: [{ agentId: 'claude', pid: 1, args: 'x'.repeat(500) }] }],
     };
     expect(formatDetectionTrace(long).length).toBeLessThan(500);
   });

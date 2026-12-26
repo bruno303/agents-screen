@@ -5,7 +5,7 @@ import { ActivityTracker, type AgentActivity } from '../../domain/agentActivity'
 import type { CpuTimeReader, CwdResolver, Logger, PathResolver, ProcessSnapshotProvider, Settings, TerminalGateway } from '../ports';
 import { pickTerminalCwd } from '../terminalCwd';
 
-export interface TerminalTrace {
+interface TerminalTrace {
   id: string;
   name: string;
   shellPid?: number;
@@ -96,7 +96,7 @@ export class DetectAgentTerminals {
           ...(shell.cwd === undefined ? {} : { cwd: shell.cwd }),
           cwdSource: shell.source,
         });
-        trace.cwd = shell.cwd;
+        if (shell.cwd !== undefined) trace.cwd = shell.cwd;
         trace.cwdSource = shell.source;
       }
 

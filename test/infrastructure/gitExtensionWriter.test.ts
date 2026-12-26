@@ -10,25 +10,27 @@ class FakeRepo implements GitRepositoryApi {
   rootUri: vscode.Uri;
   readonly values = new Map<string, unknown>();
   readonly globalState = {
-    get: <T>(key: string): T | undefined => this.values.get(key) as T | undefined,
+    get: (key: string): unknown => this.values.get(key),
   };
   created: unknown[] = [];
   upstreams: { name: string; upstream: string }[] = [];
   deleted: { path: string; options: unknown }[] = [];
-  failure: unknown;
+  failure: Error | undefined;
   constructor(root: string) { this.rootUri = toUri(root); }
-  async createWorktree(options?: object): Promise<string> {
-    if (this.failure) throw this.failure;
+  createWorktree(options?: object): Promise<string> {
+    if (this.failure) return Promise.reject(this.failure);
     this.created.push(options);
-    return (options as { path?: string } | undefined)?.path ?? '/p/app.worktrees/feat-x';
+    return Promise.resolve((options as { path?: string } | undefined)?.path ?? '/p/app.worktrees/feat-x');
   }
-  async setBranchUpstream(name: string, upstream: string): Promise<void> {
-    if (this.failure) throw this.failure;
+  setBranchUpstream(name: string, upstream: string): Promise<void> {
+    if (this.failure) return Promise.reject(this.failure);
     this.upstreams.push({ name, upstream });
+    return Promise.resolve();
   }
-  async deleteWorktree(path: string, options?: object): Promise<void> {
-    if (this.failure) throw this.failure;
+  deleteWorktree(path: string, options?: object): Promise<void> {
+    if (this.failure) return Promise.reject(this.failure);
     this.deleted.push({ path, options });
+    return Promise.resolve();
   }
 }
 
@@ -37,16 +39,16 @@ class FakeApi implements GitExtensionApi {
   opened: string[] = [];
   constructor(public known: GitRepositoryApi | null, public openable: GitRepositoryApi | null = null) {}
   getRepository(): GitRepositoryApi | null { return this.known; }
-  async openRepository(root: vscode.Uri): Promise<GitRepositoryApi | null> {
+  openRepository(root: vscode.Uri): Promise<GitRepositoryApi | null> {
     this.opened.push(root.fsPath);
-    return this.openable;
+    return Promise.resolve(this.openable);
   }
 }
 
 // Identity realpath keeps these tests free of the file system.
 const writerFor = (
   api: GitExtensionApi | undefined,
-  realpath: (p: string) => Promise<string> = async (p) => p,
+  realpath: (p: string) => Promise<string> = (p) => Promise.resolve(p),
   branchPrefix: (repoPath: string) => string = () => '',
 ) => new GitExtensionWorktreeWriter(() => api, toUri, branchPrefix, realpath);
 
@@ -91,7 +93,7 @@ describe('GitExtensionWorktreeWriter', () => {
   it('compares roots after realpath', async () => {
     const repo = new FakeRepo('/real/app');
     const api = new FakeApi(repo);
-    const realpath = async (p: string): Promise<string> => (p === '/link/app' ? '/real/app' : p);
+    const realpath = (p: string): Promise<string> => Promise.resolve(p === '/link/app' ? '/real/app' : p);
     await writerFor(api, realpath).create('/link/app', { kind: 'newBranch', branch: 'x', base: 'main' });
     expect(api.opened).toEqual([]);
     expect(repo.created).toHaveLength(1);
@@ -116,7 +118,9 @@ describe('GitExtensionWorktreeWriter', () => {
     const repo = new FakeRepo('/p/app');
     await writerFor(new FakeApi(repo)).remove('/p/app', '/p/wt', 'feat', false);
     expect(repo.deleted).toEqual([{ path: '/p/wt', options: { label: 'feat' } }]);
-    expect(JSON.stringify(repo.deleted[0].options)).not.toContain('force');
+    const deleted = repo.deleted[0];
+    if (deleted === undefined) throw new Error('expected a deleted worktree');
+    expect(JSON.stringify(deleted.options)).not.toContain('force');
   });
 
   it('passes force once the caller has confirmed the discard', async () => {

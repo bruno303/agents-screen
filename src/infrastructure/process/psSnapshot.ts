@@ -10,7 +10,7 @@ export function parsePsComm(stdout: string): { pid: number; ppid: number; comm: 
   const rows: { pid: number; ppid: number; comm: string }[] = [];
   for (const line of stdout.split('\n')) {
     const m = /^\s*(\d+)\s+(\d+)\s+(.*\S)\s*$/.exec(line);
-    if (m) rows.push({ pid: Number(m[1]), ppid: Number(m[2]), comm: m[3] });
+    if (m) rows.push({ pid: Number(m[1]), ppid: Number(m[2]), comm: m[3] ?? '' });
   }
   return rows;
 }
@@ -19,7 +19,7 @@ export function parsePsCommand(stdout: string): Map<number, string> {
   const map = new Map<number, string>();
   for (const line of stdout.split('\n')) {
     const m = /^\s*(\d+)\s+(.*\S)\s*$/.exec(line);
-    if (m) map.set(Number(m[1]), m[2]);
+    if (m) map.set(Number(m[1]), m[2] ?? '');
   }
   return map;
 }

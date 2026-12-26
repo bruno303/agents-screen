@@ -8,7 +8,7 @@ export interface WorktreeConfigEntry { setup?: string[]; teardown?: string[]; cl
 
 export const DEFAULT_CLOSE_TERMINALS_ON_REMOVE = true;
 export const DEFAULT_MAXIMIZE_PANEL_ON_OPEN = false;
-export interface ProjectConfig { path: string; config: WorktreeConfigEntry }
+interface ProjectConfig { path: string; config: WorktreeConfigEntry }
 export interface WorktreeConfig { defaults: WorktreeConfigEntry; projects: ProjectConfig[] }
 
 export type WorktreeConfigParse = { config: WorktreeConfig } | { error: string };

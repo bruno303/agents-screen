@@ -118,6 +118,14 @@ class ThemeColor {
   }
 }
 
+class FileDecoration {
+  constructor(badge, tooltip, color) {
+    this.badge = badge;
+    this.tooltip = tooltip;
+    this.color = color;
+  }
+}
+
 class ThemeIcon {
   constructor(id, color) {
     this.id = id;
@@ -262,6 +270,7 @@ module.exports = {
   TreeItem,
   ThemeIcon,
   ThemeColor,
+  FileDecoration,
   ProcessExecution,
   Task,
   TreeItemCollapsibleState: { None: 0, Collapsed: 1, Expanded: 2 },

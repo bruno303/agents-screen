@@ -37,7 +37,7 @@ function agent(
     agentLabel,
     pid: 100,
     cwd,
-    activity,
+    ...(activity === undefined ? {} : { activity }),
     cwdSource: 'process',
   };
 }
@@ -82,6 +82,12 @@ function walk(provider: ProjectsTreeProvider, nodes: TreeNode[] = provider.getCh
   return nodes.flatMap((node) => [node, ...walk(provider, provider.getChildren(node))]);
 }
 
+function nodeAt(nodes: readonly TreeNode[], index: number, label: string): TreeNode {
+  const node = nodes[index];
+  if (node === undefined) throw new Error(`expected ${label} at index ${index}`);
+  return node;
+}
+
 function nodeById(provider: ProjectsTreeProvider, id: string): TreeNode {
   const node = walk(provider).find((n) => provider.getTreeItem(n).id === id);
   if (!node) throw new Error(`node not found: ${id}`);
@@ -110,12 +116,14 @@ describe('ProjectsTreeProvider', () => {
   it('delegates getParent for project, worktree, agent and terminal nodes', () => {
     const { provider } = setup();
     const roots = provider.getChildren();
-    const project = roots[0];
+    const project = nodeAt(roots, 0, 'project');
     const worktrees = provider.getChildren(project);
-    const primary = worktrees[0];
-    const feat = worktrees[1];
-    const [agentNode, terminalNode] = provider.getChildren(primary);
-    const featAgent = provider.getChildren(feat)[0];
+    const primary = nodeAt(worktrees, 0, 'primary worktree');
+    const feat = nodeAt(worktrees, 1, 'linked worktree');
+    const rows = provider.getChildren(primary);
+    const agentNode = nodeAt(rows, 0, 'agent row');
+    const terminalNode = nodeAt(rows, 1, 'terminal row');
+    const featAgent = nodeAt(provider.getChildren(feat), 0, 'feat agent row');
 
     expect(provider.getParent(project)).toBeUndefined();
     expect(provider.getParent(primary)).toMatchObject({ kind: 'project', project: { project: { realPath: '/home/me/app' } } });
@@ -144,7 +152,7 @@ describe('ProjectsTreeProvider', () => {
     const { provider } = setup();
     const roots = provider.getChildren();
 
-    const appItem = provider.getTreeItem(roots[0]);
+    const appItem = provider.getTreeItem(nodeAt(roots, 0, 'app project'));
     expect(appItem.label).toBe('app');
     expect(appItem.collapsibleState).toBe(vscode.TreeItemCollapsibleState.Expanded);
     expect(appItem.id).toBe('project:/home/me/app');
@@ -157,7 +165,7 @@ describe('ProjectsTreeProvider', () => {
     expect((appItem.iconPath as vscode.ThemeIcon).id).toBe('repo');
     expect(((appItem.iconPath as vscode.ThemeIcon).color as vscode.ThemeColor).id).toBe('charts.blue');
 
-    const brokenItem = provider.getTreeItem(roots[1]);
+    const brokenItem = provider.getTreeItem(nodeAt(roots, 1, 'broken project'));
     expect(brokenItem.label).toBe('broken');
     expect(brokenItem.collapsibleState).toBe(vscode.TreeItemCollapsibleState.None);
     expect(brokenItem.description).toBe('Not a git repository');
@@ -169,9 +177,9 @@ describe('ProjectsTreeProvider', () => {
 
   it('maps worktree tree items with expanded/collapsed states and icons', () => {
     const { provider } = setup();
-    const worktrees = provider.getChildren(provider.getChildren()[0]);
+    const worktrees = provider.getChildren(nodeAt(provider.getChildren(), 0, 'root project'));
 
-    const primaryItem = provider.getTreeItem(worktrees[0]);
+    const primaryItem = provider.getTreeItem(nodeAt(worktrees, 0, 'primary worktree'));
     expect(primaryItem.label).toBe('main');
     expect(primaryItem.collapsibleState).toBe(vscode.TreeItemCollapsibleState.Expanded);
     expect(primaryItem.id).toBe('worktree:/home/me/app:/home/me/app');
@@ -181,7 +189,7 @@ describe('ProjectsTreeProvider', () => {
     expect((primaryItem.iconPath as vscode.ThemeIcon).id).toBe('root-folder');
     expect(((primaryItem.iconPath as vscode.ThemeIcon).color as vscode.ThemeColor).id).toBe('charts.yellow');
 
-    const featItem = provider.getTreeItem(worktrees[1]);
+    const featItem = provider.getTreeItem(nodeAt(worktrees, 1, 'linked worktree'));
     expect(featItem.collapsibleState).toBe(vscode.TreeItemCollapsibleState.Expanded);
     expect(featItem.description).toBe('2 agents');
     expect(featItem.contextValue).toBe('worktree.linked');

@@ -1,4 +1,4 @@
-export type ChangeKind = 'modified' | 'added' | 'deleted' | 'renamed' | 'untracked' | 'conflicted';
+type ChangeKind = 'modified' | 'added' | 'deleted' | 'renamed' | 'untracked' | 'conflicted';
 
 export interface LineStats { added: number; removed: number }
 
@@ -30,9 +30,9 @@ export function parseStatusPorcelain(stdout: string): ChangedFile[] {
   const result: ChangedFile[] = [];
   for (let i = 0; i < fields.length; i++) {
     const entry = fields[i];
-    if (entry.length < 4 || entry[2] !== ' ') continue;
-    const x = entry[0];
-    const y = entry[1];
+    if (entry === undefined || entry.length < 4 || entry[2] !== ' ') continue;
+    const x = entry.charAt(0);
+    const y = entry.charAt(1);
     const file: ChangedFile = { path: entry.slice(3), kind: kindOf(x, y), staged: x !== ' ' && x !== '?' };
     if (x === 'R' || x === 'C' || y === 'R' || y === 'C') {
       const from = fields[++i];
@@ -50,14 +50,18 @@ export function parseNumstat(stdout: string): Map<string, LineStats> {
   const result = new Map<string, LineStats>();
   const fields = stdout.split('\0');
   for (let i = 0; i < fields.length; i++) {
-    const m = /^(\d+|-)\t(\d+|-)\t(.*)$/s.exec(fields[i]);
+    const field = fields[i];
+    if (field === undefined) continue;
+    const m = /^(\d+|-)\t(\d+|-)\t(.*)$/s.exec(field);
     if (!m) continue;
-    let path = m[3];
+    let path = m[3] ?? '';
     if (path === '') {
       path = fields[i + 2] ?? '';
       i += 2;
     }
-    if (m[1] !== '-' && m[2] !== '-' && path !== '') result.set(path, { added: Number(m[1]), removed: Number(m[2]) });
+    const added = m[1] ?? '';
+    const removed = m[2] ?? '';
+    if (added !== '-' && removed !== '-' && path !== '') result.set(path, { added: Number(added), removed: Number(removed) });
   }
   return result;
 }

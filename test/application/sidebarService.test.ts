@@ -11,7 +11,14 @@ function setup(registry: string[] = [], folders: string[] = []) {
   const service = new SidebarService({ store, workspace, git, paths: new FakePaths(), logger });
   return { git, store, workspace, logger, service };
 }
-const repo = (p: string, ...linked: string[]) => [wt(p, { isPrimary: true }), ...linked.map((l) => wt(l, { branch: l.split('/').pop() }))];
+const repo = (p: string, ...linked: string[]) => [
+  wt(p, { isPrimary: true }),
+  ...linked.map((l) => {
+    const branch = l.split('/').pop();
+    if (branch === undefined) throw new Error(`expected a branch name in ${l}`);
+    return wt(l, { branch });
+  }),
+];
 
 describe('SidebarService', () => {
   it('merges registry and workspace projects and dedupes by primary', async () => {
@@ -30,7 +37,7 @@ describe('SidebarService', () => {
     await service.refreshWorktrees();
     const projects = service.current().projects;
     expect(projects).toHaveLength(1);
-    expect(projects[0].project.source).toBe('registry');
+    expect(projects[0]?.project.source).toBe('registry');
   });
 
   it('isolates a failing project', async () => {
@@ -39,6 +46,7 @@ describe('SidebarService', () => {
     git.failures.set('/r/b', new GitCommandError('boom', 'stderr', 128));
     await service.refreshWorktrees();
     const [a, b] = service.current().projects;
+    if (a === undefined || b === undefined) throw new Error('expected two projects');
     expect(a.error).toBeUndefined();
     expect(a.worktrees).toHaveLength(1);
     expect(b.error).toBe('boom');
@@ -56,7 +64,7 @@ describe('SidebarService', () => {
   it('turns a non-repo registry entry into an error node', async () => {
     const { service } = setup(['/gone']);
     await service.refreshWorktrees();
-    expect(service.current().projects[0].error).toBe('Not a git repository');
+    expect(service.current().projects[0]?.error).toBe('Not a git repository');
   });
 
   it('fires a change event only when the model changes', async () => {

@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 
-export interface RunOptions {
+interface RunOptions {
   cwd?: string;
   timeoutMs: number;
   maxBuffer?: number;

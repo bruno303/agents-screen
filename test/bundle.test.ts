@@ -64,8 +64,9 @@ function makeContext(extensionMode = 1): { subscriptions: { dispose(): void }[];
     extensionMode,
     globalState: {
       get: (key: string) => data.get(key),
-      update: async (key: string, value: unknown) => {
+      update: (key: string, value: unknown) => {
         data.set(key, value);
+        return Promise.resolve();
       },
     },
   };
@@ -78,6 +79,12 @@ function disposeAll(context: { subscriptions: { dispose(): void }[] }): void {
 let sandbox: string;
 let bundle: BundleModule;
 let stub: StubState;
+
+function projectsView(): StubState['treeViews'][number] {
+  const view = stub.treeViews[0];
+  if (view === undefined) throw new Error('expected the projects tree view');
+  return view;
+}
 
 beforeAll(() => {
   if (!existsSync(BUNDLE)) {
@@ -143,7 +150,7 @@ describe('built extension bundle', () => {
       expect(api).toBeDefined();
       await api?.refreshAll();
 
-      const provider = stub.treeViews[0].options.treeDataProvider;
+      const provider = projectsView().options.treeDataProvider;
       const roots = provider.getChildren();
       expect(roots).toHaveLength(1);
       expect(provider.getTreeItem(roots[0]).contextValue).toBe('project.workspace');
@@ -168,7 +175,7 @@ describe('built extension bundle', () => {
       const api = bundle.activate(context);
       await api?.refreshAll();
 
-      const provider = stub.treeViews[0].options.treeDataProvider;
+      const provider = projectsView().options.treeDataProvider;
       const create = stub.commands.get('worktreeAgents.createWorktree') as (node: unknown) => Promise<void>;
       await create(provider.getChildren()[0]);
 
@@ -190,7 +197,7 @@ describe('built extension bundle', () => {
       const api = bundle.activate(context);
       await api?.refreshAll();
 
-      const provider = stub.treeViews[0].options.treeDataProvider;
+      const provider = projectsView().options.treeDataProvider;
       const create = stub.commands.get('worktreeAgents.createWorktree') as (node: unknown) => Promise<void>;
       await create(provider.getChildren()[0]);
 
@@ -213,7 +220,7 @@ describe('built extension bundle', () => {
       const api = bundle.activate(context);
       await api?.refreshAll();
 
-      const provider = stub.treeViews[0].options.treeDataProvider;
+      const provider = projectsView().options.treeDataProvider;
       const create = stub.commands.get('worktreeAgents.createWorktree') as (node: unknown) => Promise<void>;
       await create(provider.getChildren()[0]);
 
@@ -233,7 +240,7 @@ describe('built extension bundle', () => {
       const api = bundle.activate(context);
       await api?.refreshAll();
 
-      const provider = stub.treeViews[0].options.treeDataProvider;
+      const provider = projectsView().options.treeDataProvider;
       const [primary, linked] = provider.getChildren(provider.getChildren()[0]);
       const remove = stub.commands.get('worktreeAgents.removeWorktree') as (node: unknown) => Promise<void>;
 
@@ -280,8 +287,8 @@ describe('built extension bundle', () => {
       const api = bundle.activate(context);
       await api?.refreshAll();
 
-      expect(stub.treeViews[0].badge).toEqual({ value: 1, tooltip: '1 agent terminal' });
-      const provider = stub.treeViews[0].options.treeDataProvider;
+      expect(projectsView().badge).toEqual({ value: 1, tooltip: '1 agent terminal' });
+      const provider = projectsView().options.treeDataProvider;
       const worktree = provider.getChildren(provider.getChildren()[0])[1];
       const [agentNode] = provider.getChildren(worktree);
       const item = provider.getTreeItem(agentNode);

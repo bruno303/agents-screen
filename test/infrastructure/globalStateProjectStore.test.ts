@@ -7,8 +7,11 @@ function fakeMemento(initial?: unknown): Memento & { data: Map<string, unknown> 
   if (initial !== undefined) data.set(PROJECTS_STATE_KEY, initial);
   return {
     data,
-    get: <T>(key: string) => data.get(key) as T | undefined,
-    update: async (key, value) => { data.set(key, value); },
+    get: (key: string) => data.get(key),
+    update: (key, value) => {
+      data.set(key, value);
+      return Promise.resolve();
+    },
   };
 }
 

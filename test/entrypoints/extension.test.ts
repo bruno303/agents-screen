@@ -15,9 +15,10 @@ function makeContext(extensionMode: vscode.ExtensionMode = vscode.ExtensionMode.
     extensionUri: vscode.Uri.file('/ext'),
     extensionMode,
     globalState: {
-      get: <T>(key: string): T | undefined => data.get(key) as T | undefined,
-      update: async (key: string, value: unknown) => {
+      get: (key: string): unknown => data.get(key),
+      update: (key: string, value: unknown): Promise<void> => {
         data.set(key, value);
+        return Promise.resolve();
       },
     },
   };
@@ -26,6 +27,18 @@ function makeContext(extensionMode: vscode.ExtensionMode = vscode.ExtensionMode.
 
 function disposeContext(context: vscode.ExtensionContext): void {
   for (const subscription of context.subscriptions.splice(0)) subscription.dispose();
+}
+
+function firstTreeView() {
+  const view = vscodeStub().treeViews[0];
+  if (view === undefined) throw new Error('expected a tree view');
+  return view;
+}
+
+function outputLines(): string[] {
+  const lines = vscodeStub().outputLines['Worktree Agents'];
+  if (lines === undefined) throw new Error('expected Worktree Agents output lines');
+  return lines;
 }
 
 type CreateOptions = NonNullable<Parameters<GitRepositoryApi['createWorktree']>[0]>;
@@ -50,8 +63,9 @@ class FakeRepo implements GitRepositoryApi {
     return join(`${this.rootUri.fsPath}.worktrees`, (options?.branch ?? 'worktree').replaceAll('/', '-'));
   }
 
-  async setBranchUpstream(name: string, upstream: string): Promise<void> {
+  setBranchUpstream(name: string, upstream: string): Promise<void> {
     this.upstreams.push({ name, upstream });
+    return Promise.resolve();
   }
 
   async deleteWorktree(path: string, options?: DeleteOptions): Promise<void> {
@@ -69,8 +83,8 @@ class FakeApi implements GitExtensionApi {
     return this.repo.rootUri.fsPath === uri.fsPath ? this.repo : null;
   }
 
-  async openRepository(uri: vscode.Uri): Promise<GitRepositoryApi | null> {
-    return this.getRepository(uri);
+  openRepository(uri: vscode.Uri): Promise<GitRepositoryApi | null> {
+    return Promise.resolve(this.getRepository(uri));
   }
 }
 
@@ -102,7 +116,7 @@ describe('extension activation', () => {
       expect(stub.treeViews.map((view) => view.id)).toEqual(['worktreeAgents.projects']);
       expect(context.subscriptions).toHaveLength(2);
 
-      const provider = stub.treeViews[0].options.treeDataProvider;
+      const provider = firstTreeView().options.treeDataProvider;
       expect(provider.getChildren()).toEqual([]);
       const element = { label: 'empty row' };
       expect(provider.getTreeItem(element)).toBe(element);
@@ -123,9 +137,9 @@ describe('extension activation', () => {
 
       expect(api).toBeUndefined();
       expect(stub.outputChannels).toEqual(['Worktree Agents']);
-      expect(stub.outputLines['Worktree Agents'].some((line) => line.includes(`Activated on ${process.platform}.`))).toBe(true);
+      expect(outputLines().some((line) => line.includes(`Activated on ${process.platform}.`))).toBe(true);
       expect(stub.treeViews).toHaveLength(1);
-      const view = stub.treeViews[0];
+      const view = firstTreeView();
       expect(view.id).toBe('worktreeAgents.projects');
       expect(view.options.showCollapseAll).toBe(true);
       expect(stub.fileDecorationProviders).toHaveLength(1);
@@ -159,21 +173,21 @@ describe('extension activation', () => {
       await testApi.refreshAll();
       const model = testApi.model();
       expect(model.projects).toHaveLength(1);
-      expect(model.projects[0].project.path).toBe(fixture.main);
-      expect(model.projects[0].project.source).toBe('workspace');
-      expect(model.projects[0].worktrees.map((entry) => entry.worktree.path)).toEqual([fixture.main, fixture.worktree]);
+      expect(model.projects[0]?.project.path).toBe(fixture.main);
+      expect(model.projects[0]?.project.source).toBe('workspace');
+      expect(model.projects[0]?.worktrees.map((entry) => entry.worktree.path)).toEqual([fixture.main, fixture.worktree]);
       await expect(testApi.refreshAgents()).resolves.toBeUndefined();
 
       const node = testApi.worktreeNode(fixture.worktree);
       expect(node?.kind).toBe('worktree');
       expect(testApi.worktreeNode(join(fixture.root, 'missing'))).toBeUndefined();
 
-      const view = vscodeStub().treeViews[0];
+      const view = firstTreeView();
       const projectNode = view.options.treeDataProvider.getChildren()[0];
       view.fireDidChangeSelection([node]);
       view.fireDidChangeSelection([projectNode]);
       view.fireDidChangeSelection([]);
-      expect(deactivate()).toBeUndefined();
+      expect(() => { deactivate(); }).not.toThrow();
     } finally {
       disposeContext(context);
       fixture.dispose();
@@ -198,9 +212,12 @@ describe('extension activation', () => {
       expect(result).toEqual({ exitCode: 7 });
       expect(stub.tasks).toHaveLength(1);
       const task = stub.tasks[0];
+      if (task === undefined) throw new Error('expected a task');
       expect(task.name).toBe('E2E script');
       expect(task.source).toBe('Worktree Agents');
-      expect(task.definition).toEqual({ type: 'worktreeAgents', id: expect.any(String) });
+      expect(Object.keys(task.definition).sort()).toEqual(['id', 'type']);
+      expect(task.definition.type).toBe('worktreeAgents');
+      expect(typeof task.definition.id).toBe('string');
       expect(task.execution.process).toBe('/bin/sh');
       expect(stub.listenerCount(VSCODE_EVENTS.endTaskProcess)).toBe(0);
       expect(stub.listenerCount(VSCODE_EVENTS.endTask)).toBe(0);
@@ -260,7 +277,7 @@ describe('extension activation', () => {
       useGitExtension(new FakeApi(repo));
       const api = activate(context) as TestApi;
       await api.refreshAll();
-      const view = stub.treeViews[0];
+      const view = firstTreeView();
       const projectNode = view.options.treeDataProvider.getChildren()[0];
 
       repo.createHandler = () => join(fixture.root, 'ghost-worktree');
@@ -278,8 +295,10 @@ describe('extension activation', () => {
       stub.inputs.branch = 'revealed';
       await runCommand('worktreeAgents.createWorktree', projectNode);
       expect(view.revealCalls).toHaveLength(1);
-      expect((view.revealCalls[0].node as TreeNode).kind).toBe('worktree');
-      expect(view.revealCalls[0].options).toEqual({ select: true, focus: true, expand: true });
+      const revealCall = view.revealCalls[0];
+      if (revealCall === undefined) throw new Error('expected a reveal call');
+      expect((revealCall.node as TreeNode).kind).toBe('worktree');
+      expect(revealCall.options).toEqual({ select: true, focus: true, expand: true });
     } finally {
       disposeContext(context);
       fixture.dispose();
@@ -329,10 +348,9 @@ describe('extension activation', () => {
   it('prints a diagnostics report with git available', async () => {
     const context = makeContext(vscode.ExtensionMode.Production);
     try {
-      const stub = vscodeStub();
       activate(context);
       await runCommand('worktreeAgents.diagnostics');
-      const report = stub.outputLines['Worktree Agents'].find((line) => line.startsWith('Platform: '));
+      const report = outputLines().find((line) => line.startsWith('Platform: '));
       expect(report).toBeDefined();
       expect(report).toContain(`Platform: ${process.platform}`);
       expect(report).toContain(`Process adapters: ${process.platform === 'darwin' ? 'ps + lsof' : 'ps + /proc'}`);
@@ -355,13 +373,13 @@ describe('extension activation', () => {
           getAPI: (): GitExtensionApi => ({
             git: { path: `/nonexistent/worktree-agents-git-${process.pid}` },
             getRepository: () => null,
-            openRepository: async () => null,
+            openRepository: () => Promise.resolve(null),
           }),
         },
       });
       activate(context);
       await runCommand('worktreeAgents.diagnostics');
-      const report = stub.outputLines['Worktree Agents'].find((line) => line.startsWith('Platform: '));
+      const report = outputLines().find((line) => line.startsWith('Platform: '));
       expect(report).toContain('Git: unavailable (');
     } finally {
       disposeContext(context);
