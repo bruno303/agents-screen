@@ -61,3 +61,10 @@ npm run test:e2e                # builds, then runs the E2E suite in a real VS C
 - `npm test` runs without VS Code: `test/bundle.test.ts` loads the built bundle against a stubbed `vscode`.
 - The E2E (`test/e2e/`) runs in a real VS Code, downloaded on first run, and reaches the extension through `TestApi`, exported only under `ExtensionMode.Test`. PR and release CI run it on Linux with VS Code 1.141.0 and stable; the separate macOS workflow runs verify and E2E on pushes to main, nightly and manually. Anything that depends on VS Code's own behaviour (tasks, the Git extension, terminals) needs an E2E case; a stub proves nothing about it.
 - macOS `ps`/`lsof` parsing is covered by fixtures and the macOS CI job.
+
+## Validation
+
+- Automatic validation means executing the flows in `VALIDATION.md` in a real VS Code window, driven through the `windows-mcp` MCP server on the Windows desktop: open windows-mcp, load VS Code with the extension loaded as described in `VALIDATION.md`, then execute the validation flows.
+- Each flow lists its actions and expected results. A flow passes only when every expected result is observed in the UI; unit tests, E2E output and logs are not evidence for a flow.
+- Run the flows affected by the change, or all flows for a release or a full validation. Report each flow as PASS, FAIL or SKIP with the observed evidence, restore the user's `scripts.json` and VS Code settings the flows touch, and release windows-mcp desktop control when done.
+- Update `VALIDATION.md` whenever a user-visible flow or expected result changes.
