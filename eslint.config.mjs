@@ -17,9 +17,15 @@ export default tseslint.config(
     ],
   },
   js.configs.recommended,
-  ...tseslint.configs.recommended,
   {
-    files: ['**/*.ts'],
+    files: ['**/*.ts', '**/*.mts', '**/*.cts'],
+    extends: [...tseslint.configs.strictTypeChecked],
+    languageOptions: {
+      parserOptions: {
+        projectService: true,
+        tsconfigRootDir: import.meta.dirname,
+      },
+    },
     rules: {
       eqeqeq: ['error', 'smart'],
       'prefer-const': 'error',
@@ -39,7 +45,7 @@ export default tseslint.config(
   {
     // Build tooling and the CommonJS test helper run in Node, not in the
     // extension host, so they need the Node globals.
-    files: ['**/*.mjs', '**/*.cjs'],
+    files: ['**/*.mjs', '**/*.cjs', '**/*.mts', '**/*.cts'],
     languageOptions: { globals: { ...globals.node } },
   },
   {

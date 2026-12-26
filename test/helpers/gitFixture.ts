@@ -12,9 +12,14 @@ export function git(args: string[], cwd: string): GitRun {
     encoding: 'utf8',
     env: { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_SYSTEM: '/dev/null' },
   });
+  // spawnSync leaves stdout/stderr undefined when the spawn fails (e.g. git
+  // missing) even though its types declare string, so no-unnecessary-condition
+  // is a false positive here.
   return {
     code: result.status ?? 1,
+    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
     stdout: result.stdout ?? '',
+    // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition
     stderr: result.stderr ?? (result.error ? result.error.message : ''),
   };
 }

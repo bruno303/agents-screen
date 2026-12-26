@@ -131,6 +131,7 @@ describe('manifest invariants', () => {
       'typecheck',
       'lint',
       'lint:fix',
+      'knip',
       'test',
       'test:coverage',
       'test:watch',
