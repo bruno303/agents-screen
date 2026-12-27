@@ -99,13 +99,37 @@ async function rowsOf(terminal: vscode.Terminal): Promise<number> {
   throw new Error('Timed out measuring the terminal rows');
 }
 
-// Leaves the panel visible and not maximized, then returns its height as measured from a reference terminal.
+const MAXIMIZED_ROW_DELTA = 10;
+
+// The panel has no maximized-state API, and the toggle is applied asynchronously: wait for an
+// observable pty height change so a slow transition is never mistaken for a completed one.
+async function togglePanelHeight(reference: vscode.Terminal, before: number): Promise<number | undefined> {
+  await vscode.commands.executeCommand('workbench.action.toggleMaximizedPanel');
+  const deadline = Date.now() + 5000;
+  while (Date.now() < deadline) {
+    await sleep(400);
+    const rows = await rowsOf(reference);
+    if (Math.abs(rows - before) >= MAXIMIZED_ROW_DELTA) return rows;
+  }
+  return undefined;
+}
+
+// Leaves the panel visible and not maximized, verifying each transition through the reference terminal.
 async function restoredRows(reference: vscode.Terminal): Promise<number> {
-  await vscode.commands.executeCommand('workbench.action.closePanel');
-  await vscode.commands.executeCommand('workbench.action.toggleMaximizedPanel');
-  await vscode.commands.executeCommand('workbench.action.toggleMaximizedPanel');
-  await sleep(1500);
-  return rowsOf(reference);
+  reference.show();
+  await sleep(500);
+  let rows = await rowsOf(reference);
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    const toggled = await togglePanelHeight(reference, rows);
+    if (toggled === undefined) continue;
+    // Started maximized and the toggle restored it.
+    if (toggled < rows) return toggled;
+    // Started restored, so toggle back and confirm the height settles at the restored state.
+    const restored = await togglePanelHeight(reference, toggled);
+    if (restored !== undefined && restored < toggled) return restored;
+    rows = restored ?? toggled;
+  }
+  throw new Error(`could not put the panel in the restored state (last measured ${rows} rows)`);
 }
 
 function createReference(): vscode.Terminal {
@@ -113,10 +137,15 @@ function createReference(): vscode.Terminal {
 }
 
 async function waitForMaximized(terminal: vscode.Terminal, small: number): Promise<number> {
-  return waitFor('the panel to be maximized', async () => {
-    const rows = await rowsOf(terminal);
-    return rows >= small + 10 ? rows : undefined;
-  }, 30_000);
+  let last = small;
+  try {
+    return await waitFor('the panel to be maximized', async () => {
+      last = await rowsOf(terminal);
+      return last >= small + MAXIMIZED_ROW_DELTA ? last : undefined;
+    }, 30_000);
+  } catch (error) {
+    throw new Error(`the panel did not maximize: restored height ${small} rows, last measured ${last} rows`, { cause: error });
+  }
 }
 
 // Opens from the wt-feature row, the same way a user clicks the terminal button. Concurrent opens
@@ -535,7 +564,7 @@ export const tests: E2eTest[] = [
         await waitForMaximized(second, small);
         await sleep(2000);
         const rows = await rowsOf(second);
-        assert.ok(rows >= small + 10, `the second open toggled the panel back to ${rows} rows (small is ${small})`);
+        assert.ok(rows >= small + MAXIMIZED_ROW_DELTA, `the second open toggled the panel back to ${rows} rows (small is ${small})`);
       } finally {
         await cleanupMaximize(created);
       }
@@ -649,7 +678,7 @@ export const tests: E2eTest[] = [
         await waitForMaximized(last, small);
         await sleep(2000);
         const rows = await rowsOf(last);
-        assert.ok(rows >= small + 10, `the panel ended at ${rows} rows after two opens (small is ${small})`);
+        assert.ok(rows >= small + MAXIMIZED_ROW_DELTA, `the panel ended at ${rows} rows after two opens (small is ${small})`);
       } finally {
         await cleanupMaximize(created);
       }
