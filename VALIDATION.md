@@ -311,15 +311,16 @@ git -C <main> update-ref refs/remotes/origin/remote-demo "$(git -C <main> rev-pa
    }
    ```
 4. Create worktree `validation/scripts` via `+` → **New branch** → base `main`. Observe the notification, terminal/task, status bar, and then read `<path>/setup-marker` after finding `<path>` with `git -C <main> worktree list --porcelain`.
-5. Right-click `validation/scripts` → **Remove Worktree**. Inspect the modal detail, click **Remove**, observe the task and notification, then read `<fixture>/teardown-marker`.
+5. Right-click `validation/scripts` → **Remove Worktree**. Inspect the modal detail, click **Remove**. The setup script wrote an untracked file inside the worktree, so inspect the data-loss modal and click **Remove and Discard Changes**. Observe the task and notification, then read `<fixture>/teardown-marker`.
 
 **Expected**
 
 - **Edit Setup/Teardown Scripts** creates `~/.config/worktree-agents/scripts.json` from the template (with `default` and the placeholder `/path/to/your/repo`) and opens it in an editor tab. Schema validation flags the unknown key as an error while it is present.
 - After choosing the branch and base, the worktree row appears and the view stays usable; setup runs asynchronously in a VS Code task shown as a terminal named `Setup: validation/scripts`.
-- On success the status bar shows `Setup finished for validation/scripts.` and `<path>/setup-marker` contains `<path>|<main>|validation/scripts`.
+- On success the status bar briefly (5 s) shows `Setup finished for validation/scripts.` and `<path>/setup-marker` contains `<path>|<main>|validation/scripts`.
 - The removal modal is titled `Remove worktree validation/scripts?`; its detail contains the path and `1 teardown command(s) will run first.`; buttons are **Remove** and **Remove + Delete Branch**.
-- After clicking **Remove**, a task terminal `Teardown: validation/scripts` runs; removal waits for it to finish, then the row and folder disappear and the notification `Removed worktree validation/scripts.` appears. `<fixture>/teardown-marker` contains `<path>|validation/scripts`. The branch `validation/scripts` is kept because **Remove** (not **Remove + Delete Branch**) was chosen.
+- After clicking **Remove**, the data-loss modal says `Worktree validation/scripts has uncommitted changes.` with detail `Removing it discards them for good, untracked files included. Nothing was removed and no teardown has run.` and button **Remove and Discard Changes** (and Cancel); nothing was removed and no teardown ran yet.
+- After clicking **Remove and Discard Changes**, a task terminal `Teardown: validation/scripts` runs; removal waits for it to finish, then the row and folder disappear and the notification `Removed worktree validation/scripts.` appears. `<fixture>/teardown-marker` contains `<path>|validation/scripts`. The branch `validation/scripts` is kept because **Remove** (not **Remove + Delete Branch**) was chosen.
 
 **Cleanup**: `git -C <main> branch -D validation/scripts` if it still exists; remove the validation `scripts.json`; close task terminals.
 
@@ -430,8 +431,8 @@ git -C <main> update-ref refs/remotes/origin/remote-demo "$(git -C <main> rev-pa
 
 - **Copy Path** on `feature/a` puts `<wt-a>` on the clipboard; on project `main` it puts `<main>`.
 - **Open in New Window** opens a new VS Code window with `wt-a` as the opened folder; closing it does not affect the validation window.
-- **Reveal in File Manager** opens the OS file manager at `<wt-a>` (on WSL via the `\\wsl.localhost\...` path) showing its files (`README.md`).
-- Context menus list the expected entries: worktree rows offer **Show Changes**, **Open Terminal Here**, **Open in New Window**, **Copy Path**, **Reveal in File Manager**, **Create Worktree…** and (linked only) **Remove Worktree**; project rows do not offer **Remove Project** when the project comes from the workspace folder.
+- **Reveal in File Manager** opens the OS file manager on `<wt-a>` (on WSL/Windows via the `\\wsl.localhost\...` path, Explorer opens the parent folder `<fixture>` with `wt-a` selected; on Linux/macOS the file manager opens `<wt-a>` itself).
+- Worktree rows offer **Show Changes** and **Open Terminal Here** as inline buttons, and the context menu offers **Open in New Window**, **Create Worktree…**, **Copy Path**, **Reveal in File Manager** and (linked only) **Remove Worktree**. Project rows offer **Open in New Window**, **Copy Path** and **Reveal in File Manager**, plus **Remove Project** only when the project comes from the registry (never for a workspace folder).
 
 **Cleanup**: close the auxiliary window(s).
 
@@ -443,21 +444,24 @@ git -C <main> update-ref refs/remotes/origin/remote-demo "$(git -C <main> rev-pa
 mkdir -p <fixture>/second
 git -C <fixture>/second init -q -b main
 git -C <fixture>/second -c user.name=Demo -c user.email=demo@example.com commit --allow-empty -qm init
-mkdir -p <fixture>/not-git
+rm -rf /tmp/worktree-agents-not-git
+mkdir -p /tmp/worktree-agents-not-git
 ```
+
+`<fixture>` is inside this project's working tree, so a `not-git` directory created there would still resolve to the enclosing repository through git; create it outside the repository.
 
 **Actions**
 
 1. Click `+` (**Add Project…**) in the Worktree Agents view title. In the folder dialog pick `<fixture>/second` (if the dialog is a Windows file picker, enter the WSL path or its `\\wsl.localhost\Ubuntu-24.04\...` UNC form) and confirm **Add Project**.
 2. Inspect the notification, the new project row and its context menu.
 3. Right-click project `second` → **Remove Project**.
-4. Add `second` again, then add it a second time; finally add `<fixture>/not-git`.
+4. Add `second` again, then add it a second time; finally add `/tmp/worktree-agents-not-git`.
 
 **Expected**
 
 - The picker allows selecting folders, with button **Add Project**. After selecting `second`, the notification is `Added 1 project(s).` and a project `second` appears with its path and its primary worktree `main`.
 - Context menu on `second` includes **Remove Project**; clicking it removes the row immediately and leaves the git repository on disk untouched.
 - Adding an already listed repository shows `1 already in the list.` and does not duplicate the row.
-- Adding `not-git` shows a warning `<fixture>/not-git is not a git repository` and adds nothing.
+- Adding `/tmp/worktree-agents-not-git` shows a warning `/tmp/worktree-agents-not-git is not a git repository` and adds nothing.
 
-**Cleanup**: remove any remaining added project; `rm -rf <fixture>/second <fixture>/not-git` (or fresh fixture).
+**Cleanup**: remove any remaining added project; `rm -rf <fixture>/second /tmp/worktree-agents-not-git` (or fresh fixture).
