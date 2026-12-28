@@ -1,18 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { PrunableWorktreeError } from '../../src/application/errors';
 import { OpenWorktreeTerminal } from '../../src/application/useCases/openWorktreeTerminal';
-import type { TerminalPolicy } from '../../src/application/useCases/terminalPolicy';
-import { FakeSettings, FakeTerminals, wt } from '../helpers/fakes';
+import { FakeSettings, FakeTerminals, policyReturning, wt } from '../helpers/fakes';
 
 const project = { path: '/r/app', realPath: '/r/app', source: 'registry' as const };
-
-function policyReturning(value: boolean) {
-  const calls: string[] = [];
-  const policy: Pick<TerminalPolicy, 'maximizePanelOnOpen'> = {
-    maximizePanelOnOpen(repoPath: string) { calls.push(repoPath); return Promise.resolve(value); },
-  };
-  return { policy, calls };
-}
 
 describe('OpenWorktreeTerminal', () => {
   it('opens a terminal named after project and worktree in the configured location', async () => {
@@ -57,5 +48,19 @@ describe('OpenWorktreeTerminal', () => {
     await expect(uc.execute({ project, worktree: wt('/gone', { prunable: true }) })).rejects.toThrow(PrunableWorktreeError);
     expect(terminals.opened).toEqual([]);
     expect(calls).toEqual([]);
+  });
+
+  it('passes the command through when one is given', async () => {
+    const terminals = new FakeTerminals();
+    await new OpenWorktreeTerminal({ terminals, settings: new FakeSettings(), policy: policyReturning(true).policy })
+      .execute({ project, worktree: wt('/r/app-feat', { branch: 'feat' }), command: 'claude' });
+    expect(terminals.opened).toEqual([{ name: 'app · feat', cwd: '/r/app-feat', location: 'panel', maximizePanel: true, command: 'claude' }]);
+  });
+
+  it('omits the command key when none is given', async () => {
+    const terminals = new FakeTerminals();
+    await new OpenWorktreeTerminal({ terminals, settings: new FakeSettings(), policy: policyReturning(false).policy })
+      .execute({ project, worktree: wt('/r/app-feat') });
+    expect(terminals.opened.map((t) => 'command' in t)).toEqual([false]);
   });
 });

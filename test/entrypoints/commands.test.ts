@@ -13,6 +13,7 @@ import { RemovalPolicy } from '../../src/application/useCases/removalPolicy';
 import { RemoveProject } from '../../src/application/useCases/removeProject';
 import { RemoveWorktree } from '../../src/application/useCases/removeWorktree';
 import { RunWorktreeScripts } from '../../src/application/useCases/runWorktreeScripts';
+import { StartAgent } from '../../src/application/useCases/startAgent';
 import { TerminalPolicy } from '../../src/application/useCases/terminalPolicy';
 import { WORKTREE_CONFIG_TEMPLATE } from '../../src/domain/scriptConfig';
 import type { Worktree } from '../../src/domain/worktree';
@@ -121,6 +122,7 @@ function setup() {
     addProject: new AddProject({ git, store, paths }),
     removeProject: new RemoveProject({ store }),
     openTerminal,
+    startAgent: new StartAgent({ settings, openTerminal }),
     focusAgentTerminal,
     createWorktree: new CreateWorktree({ git, writer }),
     removeWorktree,
@@ -544,6 +546,49 @@ describe('registerCommands', () => {
       expect(s.terminals.opened).toEqual([]);
     });
 
+    it('starts an agent in the created worktree when Start Agent is chosen', async () => {
+      const s = setup();
+      s.git.refs = { localBranches: ['main'], remoteBranches: [] };
+      s.reveal.node = worktreeTreeNode(wt('/p/app.worktrees/feat', { branch: 'feat' }));
+      const openSpy = vi.spyOn(s.deps.openTerminal, 'execute');
+      const stub = vscodeStub();
+      stub.inputs.mode = 'New branch';
+      stub.inputs.branch = 'feat';
+      stub.inputs.base = 'main';
+      stub.inputs.infoAction = 'Start Agent';
+      stub.inputs.agent = 'Claude Code';
+      register(s.deps);
+
+      await runCommand('worktreeAgents.createWorktree', projectTreeNode());
+      await flush();
+
+      expect(openSpy).toHaveBeenCalledWith({ project: repo, worktree: wt('/p/app.worktrees/feat', { branch: 'feat' }), command: 'claude' });
+      expect(vscodeStub().messages).toEqual(['Created worktree feat.']);
+    });
+
+    it('does not start an agent when nothing is revealed or the node is not a worktree', async () => {
+      const s = setup();
+      s.git.refs = { localBranches: ['main'], remoteBranches: [] };
+      const openSpy = vi.spyOn(s.deps.openTerminal, 'execute');
+      const stub = vscodeStub();
+      stub.inputs.mode = 'New branch';
+      stub.inputs.branch = 'feat';
+      stub.inputs.base = 'main';
+      stub.inputs.infoAction = 'Start Agent';
+      register(s.deps);
+
+      await runCommand('worktreeAgents.createWorktree', projectTreeNode());
+      await flush();
+      expect(openSpy).not.toHaveBeenCalled();
+
+      s.reveal.node = projectTreeNode();
+      await runCommand('worktreeAgents.createWorktree', projectTreeNode());
+      await flush();
+
+      expect(openSpy).not.toHaveBeenCalled();
+      expect(vscodeStub().messages).toEqual(['Created worktree feat.', 'Created worktree feat.']);
+    });
+
     it('does not report anything when setup has no scripts', async () => {
       const s = setup();
       prepareNewBranch(s);
@@ -912,6 +957,164 @@ describe('registerCommands', () => {
         'Select a project or worktree in the Worktree Agents view.',
         'Select a project or worktree in the Worktree Agents view.',
       ]);
+    });
+  });
+
+  describe('worktreeAgents.startAgent', () => {
+    it('starts in the primary worktree for a project row', async () => {
+      const s = setup();
+      const openSpy = vi.spyOn(s.deps.openTerminal, 'execute');
+      vscodeStub().inputs.agent = 'Claude Code';
+      register(s.deps);
+
+      await runCommand('worktreeAgents.startAgent', projectTreeNode());
+
+      expect(openSpy).toHaveBeenCalledWith({ project: repo, worktree: primaryWorktree, command: 'claude' });
+      expect(vscodeStub().messages).toEqual([]);
+    });
+
+    it('starts in the row worktree for a worktree row', async () => {
+      const s = setup();
+      const openSpy = vi.spyOn(s.deps.openTerminal, 'execute');
+      vscodeStub().inputs.agent = 'OpenCode';
+      register(s.deps);
+
+      await runCommand('worktreeAgents.startAgent', linkedNode);
+
+      expect(openSpy).toHaveBeenCalledWith({ project: repo, worktree: linkedWorktree, command: 'opencode' });
+    });
+
+    it('tells the user when the project has no worktree', async () => {
+      const s = setup();
+      const openSpy = vi.spyOn(s.deps.openTerminal, 'execute');
+      register(s.deps);
+
+      await runCommand('worktreeAgents.startAgent', projectTreeNode({ worktrees: [] }));
+
+      expect(openSpy).not.toHaveBeenCalled();
+      expect(vscodeStub().messages).toEqual(['This project has no worktree to start an agent in.']);
+    });
+
+    it('asks for a project or worktree for other nodes', async () => {
+      const s = setup();
+      const openSpy = vi.spyOn(s.deps.openTerminal, 'execute');
+      register(s.deps);
+
+      await runCommand('worktreeAgents.startAgent');
+      await runCommand('worktreeAgents.startAgent', agentNode);
+
+      expect(openSpy).not.toHaveBeenCalled();
+      expect(vscodeStub().messages).toEqual([
+        'Select a project or worktree in the Worktree Agents view.',
+        'Select a project or worktree in the Worktree Agents view.',
+      ]);
+    });
+
+    it('shows the guarded error and opens nothing when no agent is launchable', async () => {
+      const s = setup();
+      s.settings.agentDefs = [
+        { id: 'codex', label: 'Codex', processNames: ['codex'], ignoreSubcommands: [], argsPatterns: [] },
+      ];
+      const openSpy = vi.spyOn(s.deps.openTerminal, 'execute');
+      register(s.deps);
+
+      await runCommand('worktreeAgents.startAgent', projectTreeNode());
+
+      expect(openSpy).not.toHaveBeenCalled();
+      expect(s.logger.errors).toHaveLength(1);
+      expect(s.logger.errors[0]).toContain('Command failed: No launch command is configured');
+      expect(vscodeStub().messages).toHaveLength(1);
+      expect(vscodeStub().messages[0]).toContain('Worktree Agents: No launch command is configured');
+    });
+
+    it('shows config errors before the guarded error when nothing is launchable', async () => {
+      const s = setup();
+      s.settings.agentDefs = [
+        { id: 'codex', label: 'Codex', processNames: ['codex'], ignoreSubcommands: [], argsPatterns: [] },
+      ];
+      s.settings.configErrors = ['agents[0]: "launchCommand" must be a non-empty string.'];
+      const openSpy = vi.spyOn(s.deps.openTerminal, 'execute');
+      register(s.deps);
+
+      await runCommand('worktreeAgents.startAgent', projectTreeNode());
+
+      expect(openSpy).not.toHaveBeenCalled();
+      expect(vscodeStub().messages).toEqual([
+        'Worktree Agents: agents[0]: "launchCommand" must be a non-empty string.',
+        'Worktree Agents: No launch command is configured. Set "launchCommand" on an agent in scripts.json ("agents") or in worktreeAgents.agents.',
+      ]);
+    });
+
+    it('warns about invalid agent configuration and still starts a launchable agent', async () => {
+      const s = setup();
+      s.settings.agentDefs = [
+        { id: 'claude', label: 'Claude Code', processNames: ['claude'], ignoreSubcommands: [], argsPatterns: [], launchCommand: 'claude' },
+      ];
+      s.settings.configErrors = ['agents[1]: "launchCommand" must be a non-empty string.'];
+      const openSpy = vi.spyOn(s.deps.openTerminal, 'execute');
+      register(s.deps);
+
+      await runCommand('worktreeAgents.startAgent', projectTreeNode());
+
+      expect(openSpy).toHaveBeenCalledWith({ project: repo, worktree: primaryWorktree, command: 'claude' });
+      expect(vscodeStub().messages).toEqual(['Worktree Agents: agents[1]: "launchCommand" must be a non-empty string.']);
+    });
+
+    it('starts a single launchable agent directly without a quick pick', async () => {
+      const s = setup();
+      s.settings.agentDefs = [
+        { id: 'claude', label: 'Claude Code', processNames: ['claude'], ignoreSubcommands: [], argsPatterns: [], launchCommand: 'claude' },
+      ];
+      const quickPick = vi.spyOn(vscode.window, 'showQuickPick');
+      const openSpy = vi.spyOn(s.deps.openTerminal, 'execute');
+      register(s.deps);
+
+      await runCommand('worktreeAgents.startAgent', projectTreeNode());
+
+      expect(quickPick).not.toHaveBeenCalled();
+      expect(openSpy).toHaveBeenCalledWith({ project: repo, worktree: primaryWorktree, command: 'claude' });
+      expect(vscodeStub().messages).toEqual([]);
+    });
+
+    it('lists the launchable agents in a quick pick and starts the chosen one', async () => {
+      const s = setup();
+      let picked: { label: string; description?: string }[] = [];
+      const originalQuickPick = vscode.window.showQuickPick;
+      vi.spyOn(vscode.window, 'showQuickPick').mockImplementation((async (
+        quickItems: readonly vscode.QuickPickItem[],
+        options?: vscode.QuickPickOptions,
+      ) => {
+        if (options?.title === 'Start Agent') {
+          picked = quickItems.map((item) => (
+            item.description === undefined
+              ? { label: item.label }
+              : { label: item.label, description: item.description }
+          ));
+        }
+        return originalQuickPick(quickItems as never, options as never);
+      }) as unknown as typeof vscode.window.showQuickPick);
+      const openSpy = vi.spyOn(s.deps.openTerminal, 'execute');
+      vscodeStub().inputs.agent = 'Claude Code';
+      register(s.deps);
+
+      await runCommand('worktreeAgents.startAgent', projectTreeNode());
+
+      expect(picked).toEqual([
+        { label: 'Claude Code', description: 'claude' },
+        { label: 'OpenCode', description: 'opencode' },
+      ]);
+      expect(openSpy).toHaveBeenCalledWith({ project: repo, worktree: primaryWorktree, command: 'claude' });
+    });
+
+    it('opens nothing and shows no error when the quick pick is cancelled', async () => {
+      const s = setup();
+      const openSpy = vi.spyOn(s.deps.openTerminal, 'execute');
+      register(s.deps);
+
+      await runCommand('worktreeAgents.startAgent', projectTreeNode());
+
+      expect(openSpy).not.toHaveBeenCalled();
+      expect(vscodeStub().messages).toEqual([]);
     });
   });
 

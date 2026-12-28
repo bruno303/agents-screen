@@ -109,6 +109,12 @@
         "icon": "$(terminal)"
       },
       {
+        "command": "worktreeAgents.startAgent",
+        "title": "Start Agent Here",
+        "category": "Worktree Agents",
+        "icon": "$(play)"
+      },
+      {
         "command": "worktreeAgents.openInNewWindow",
         "title": "Open in New Window",
         "category": "Worktree Agents",
@@ -192,6 +198,11 @@
           "group": "inline@1"
         },
         {
+          "command": "worktreeAgents.startAgent",
+          "when": "view == worktreeAgents.projects && (viewItem =~ /^project\\./ || viewItem =~ /^worktree\\.(primary|linked)$/)",
+          "group": "inline@2"
+        },
+        {
           "command": "worktreeAgents.removeProject",
           "when": "view == worktreeAgents.projects && viewItem =~ /^project(Error)?\\.registry$/",
           "group": "9_manage@1"
@@ -200,6 +211,16 @@
           "command": "worktreeAgents.openInNewWindow",
           "when": "view == worktreeAgents.projects && viewItem =~ /^(project|worktree)\\./",
           "group": "1_open@1"
+        },
+        {
+          "command": "worktreeAgents.startAgent",
+          "when": "view == worktreeAgents.projects && viewItem =~ /^project\\./",
+          "group": "1_open@2"
+        },
+        {
+          "command": "worktreeAgents.startAgent",
+          "when": "view == worktreeAgents.projects && viewItem =~ /^worktree\\.(primary|linked)$/",
+          "group": "1_open@3"
         },
         {
           "command": "worktreeAgents.copyPath",
@@ -214,7 +235,7 @@
         {
           "command": "worktreeAgents.createWorktree",
           "when": "view == worktreeAgents.projects && viewItem =~ /^project\\./",
-          "group": "inline@2"
+          "group": "inline@3"
         },
         {
           "command": "worktreeAgents.createWorktree",
@@ -238,6 +259,10 @@
         },
         {
           "command": "worktreeAgents.openTerminal",
+          "when": "false"
+        },
+        {
+          "command": "worktreeAgents.startAgent",
           "when": "false"
         },
         {
@@ -277,7 +302,7 @@
           ],
           "default": "panel",
           "scope": "application",
-          "description": "Where terminals opened from the Worktree Agents view are created."
+          "description": "Where terminals opened from the Worktree Agents view are created. Overridden by terminalLocation in scripts.json."
         },
         "worktreeAgents.deleteBranchOnRemove": {
           "type": "string",
@@ -293,7 +318,7 @@
           ],
           "default": "ask",
           "scope": "application",
-          "description": "Whether removing a worktree also deletes its local branch."
+          "description": "Whether removing a worktree also deletes its local branch. Overridden by deleteBranchOnRemove in scripts.json."
         },
         "worktreeAgents.agents": {
           "type": "array",
@@ -305,7 +330,8 @@
                 "claude"
               ],
               "ignoreSubcommands": [],
-              "argsPatterns": []
+              "argsPatterns": [],
+              "launchCommand": "claude"
             },
             {
               "id": "opencode",
@@ -317,11 +343,12 @@
                 "serve",
                 "web"
               ],
-              "argsPatterns": []
+              "argsPatterns": [],
+              "launchCommand": "opencode"
             }
           ],
           "scope": "application",
-          "description": "Agents recognised under terminal shells. A process matches when the basename of its command or first argument equals a processNames entry (and its first subcommand is not in ignoreSubcommands), or when its arguments match an argsPatterns regular expression.",
+          "description": "Agents recognised under terminal shells. A process matches when the basename of its command or first argument equals a processNames entry (and its first subcommand is not in ignoreSubcommands), or when its arguments match an argsPatterns regular expression. Overridden by agents in scripts.json.",
           "items": {
             "type": "object",
             "required": [
@@ -362,6 +389,11 @@
                   "type": "string"
                 },
                 "description": "Regular expressions tested against the full command line, for wrapper launchers."
+              },
+              "launchCommand": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Command typed into the terminal to start this agent. Agents without it are detected but not offered by Start Agent Here."
               }
             }
           }
@@ -371,7 +403,7 @@
           "default": 3000,
           "minimum": 1000,
           "scope": "application",
-          "description": "How often, in milliseconds, terminals are inspected for running agents."
+          "description": "How often, in milliseconds, terminals are inspected for running agents. Overridden by pollIntervalMs in scripts.json."
         }
       }
     },

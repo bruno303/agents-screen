@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { closeTerminalsOnRemoveFor, commandsFor, DEFAULT_CLOSE_TERMINALS_ON_REMOVE, DEFAULT_MAXIMIZE_PANEL_ON_OPEN, expandHome, maximizePanelOnOpenFor, parseWorktreeConfig, scriptEnv, scriptFile, WORKTREE_CONFIG_TEMPLATE, type WorktreeConfig } from '../../src/domain/scriptConfig';
+import { agentsFor, closeTerminalsOnRemoveFor, commandsFor, DEFAULT_CLOSE_TERMINALS_ON_REMOVE, DEFAULT_MAXIMIZE_PANEL_ON_OPEN, deleteBranchOnRemoveFor, expandHome, maximizePanelOnOpenFor, parseWorktreeConfig, pollIntervalMsFor, scriptEnv, scriptFile, terminalLocationFor, WORKTREE_CONFIG_TEMPLATE, type WorktreeConfig } from '../../src/domain/scriptConfig';
 
 function parsed(value: unknown): WorktreeConfig {
   const result = parseWorktreeConfig(JSON.stringify(value));
@@ -29,11 +29,46 @@ describe('parseWorktreeConfig', () => {
     expect(config.projects).toEqual([{ path: '/r', config: { closeTerminalsOnRemove: true } }]);
   });
 
-  it('ships a template with closeTerminalsOnRemove and maximizePanelOnOpen in default', () => {
+  it('ships a minimal template that does not override VS Code settings', () => {
     const config = parsed(JSON.parse(WORKTREE_CONFIG_TEMPLATE));
     expect(config.defaults).toEqual({ setup: [], teardown: [], closeTerminalsOnRemove: true, maximizePanelOnOpen: false });
+    expect(config.terminalLocation).toBeUndefined();
+    expect(config.pollIntervalMs).toBeUndefined();
+    expect(config.deleteBranchOnRemove).toBeUndefined();
+    expect(config.agents).toBeUndefined();
     expect(WORKTREE_CONFIG_TEMPLATE).toContain('"closeTerminalsOnRemove": true');
     expect(WORKTREE_CONFIG_TEMPLATE).toContain('"maximizePanelOnOpen": false');
+  });
+
+  it('reads terminal, poll, branch, agent and launch-command overrides', () => {
+    const config = parsed({
+      terminalLocation: 'editor',
+      pollIntervalMs: 5000,
+      deleteBranchOnRemove: 'always',
+      agents: [{ id: 'x', label: 'X', processNames: ['x'], launchCommand: 'x' }],
+      default: { launchCommands: { x: ' x --default ' } },
+      projects: { '/r': { launchCommands: { x: 'x --project' } } },
+    });
+    expect(config.terminalLocation).toBe('editor');
+    expect(config.pollIntervalMs).toBe(5000);
+    expect(config.deleteBranchOnRemove).toBe('always');
+    expect(config.agents).toEqual([{ id: 'x', label: 'X', processNames: ['x'], ignoreSubcommands: [], argsPatterns: [], launchCommand: 'x' }]);
+    expect(config.defaults.launchCommands).toEqual({ x: 'x --default' });
+    expect(config.projects).toEqual([{ path: '/r', config: { launchCommands: { x: 'x --project' } } }]);
+  });
+
+  it('keeps valid agents and records entry errors without rejecting the file', () => {
+    const config = parsed({
+      terminalLocation: 'editor',
+      agents: [
+        { id: 'claude', label: 'Claude Code', processNames: ['claude'], launchCommand: '/home/me/bin/claude' },
+        { id: 'broken', label: 'Broken', processNames: ['broken'], launchCommand: ' ' },
+      ],
+    });
+    expect(config.terminalLocation).toBe('editor');
+    expect(config.agents?.find((a) => a.id === 'claude')?.launchCommand).toBe('/home/me/bin/claude');
+    expect(config.agents?.find((a) => a.id === 'broken')?.launchCommand).toBeUndefined();
+    expect(config.agentErrors).toEqual(['agents[1]: "launchCommand" must be a non-empty string.']);
   });
 
   it('reads maximizePanelOnOpen for default and projects', () => {
@@ -52,8 +87,15 @@ describe('parseWorktreeConfig', () => {
     ['a non-boolean project switch', '{"projects":{"/r":{"closeTerminalsOnRemove":1}}}', '"projects"."/r".closeTerminalsOnRemove must be true or false'],
     ['a non-boolean maximize switch', '{"default":{"maximizePanelOnOpen":"yes"}}', '"default".maximizePanelOnOpen must be true or false'],
     ['a non-boolean project maximize switch', '{"projects":{"/r":{"maximizePanelOnOpen":0}}}', '"projects"."/r".maximizePanelOnOpen must be true or false'],
-    ['an unknown key in the allowed list hint', '{"default":{"maximize":true}}', 'expected "setup", "teardown", "closeTerminalsOnRemove" or "maximizePanelOnOpen"'],
+    ['an unknown key in the allowed list hint', '{"default":{"maximize":true}}', 'expected "setup", "teardown", "closeTerminalsOnRemove", "maximizePanelOnOpen" or "launchCommands"'],
     ['an empty command', '{"default":{"setup":["  "]}}', 'non-empty command strings'],
+    ['a non-object launchCommands', '{"default":{"launchCommands":[]}}', 'must be an object mapping agent ids to commands'],
+    ['a blank launchCommand value', '{"default":{"launchCommands":{"claude":"  "}}}', 'must be a non-empty command string'],
+    ['an invalid terminalLocation', '{"terminalLocation":"sidebar"}', '"terminalLocation" must be "panel" or "editor"'],
+    ['an invalid pollIntervalMs', '{"pollIntervalMs":500}', '"pollIntervalMs" must be a number >= 1000'],
+    ['a non-numeric pollIntervalMs', '{"pollIntervalMs":"3000"}', '"pollIntervalMs" must be a number >= 1000'],
+    ['an invalid deleteBranchOnRemove', '{"deleteBranchOnRemove":"sometimes"}', '"deleteBranchOnRemove" must be "ask", "always" or "never"'],
+    ['a non-array agents value', '{"agents":{}}', '"agents" must be an array of agent definitions'],
     ['projects as a list', '{"projects":[]}', '"projects" must be an object'],
     ['a project that is not an object', '{"projects":{"/r":["a"]}}', '"projects"."/r"'],
   ])('rejects %s', (_name, text, message) => {
@@ -110,6 +152,40 @@ describe('maximizePanelOnOpenFor', () => {
 
   it('falls back to false when both omit it', () => {
     expect(maximizePanelOnOpenFor(parsed({}), undefined)).toBe(false);
+  });
+});
+
+describe('terminalLocationFor / pollIntervalMsFor / deleteBranchOnRemoveFor', () => {
+  it('prefers the config file value and falls back otherwise', () => {
+    expect(terminalLocationFor(parsed({ terminalLocation: 'editor' }), 'panel')).toBe('editor');
+    expect(terminalLocationFor(parsed({}), 'panel')).toBe('panel');
+    expect(pollIntervalMsFor(parsed({ pollIntervalMs: 5000 }), 3000)).toBe(5000);
+    expect(pollIntervalMsFor(parsed({}), 3000)).toBe(3000);
+    expect(deleteBranchOnRemoveFor(parsed({ deleteBranchOnRemove: 'always' }), 'ask')).toBe('always');
+    expect(deleteBranchOnRemoveFor(parsed({}), 'ask')).toBe('ask');
+  });
+});
+
+describe('agentsFor', () => {
+  const fallback = [{ id: 'claude', label: 'Claude Code', processNames: ['claude'], ignoreSubcommands: [], argsPatterns: [], launchCommand: 'claude' }];
+
+  it('uses fallback agents and applies project over default launch commands', () => {
+    const config = parsed({
+      default: { launchCommands: { claude: 'claude --default' } },
+      projects: { '/r': { launchCommands: { claude: 'claude --project' } } },
+    });
+    expect(agentsFor(config, fallback, undefined)[0]?.launchCommand).toBe('claude --default');
+    expect(agentsFor(config, fallback, { launchCommands: { claude: 'claude --project' } })[0]?.launchCommand).toBe('claude --project');
+  });
+
+  it('replaces fallback agents with config agents and keeps project overrides', () => {
+    const config = parsed({
+      agents: [{ id: 'codex', label: 'Codex', processNames: ['codex'], launchCommand: 'codex' }],
+      projects: { '/r': { launchCommands: { codex: 'codex --fast' } } },
+    });
+    expect(agentsFor(config, fallback, { launchCommands: { codex: 'codex --fast' } })).toEqual([
+      { id: 'codex', label: 'Codex', processNames: ['codex'], ignoreSubcommands: [], argsPatterns: [], launchCommand: 'codex --fast' },
+    ]);
   });
 });
 

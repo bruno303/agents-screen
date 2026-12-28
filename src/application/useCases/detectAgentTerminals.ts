@@ -49,7 +49,7 @@ export class DetectAgentTerminals {
     // A failure here propagates so the caller keeps the previous lists.
     const snapshot = hasShellPid ? await processes.snapshot() : [];
     const index = buildProcessIndex(snapshot);
-    const defs = settings.agents();
+    const defs = await settings.agents();
 
     const perTerminal = list.map((terminal) => ({
       terminal,

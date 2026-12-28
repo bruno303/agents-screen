@@ -41,7 +41,17 @@ interface Manifest {
     menus: Record<string, { command: string; when?: string; group?: string }[]>;
     viewsWelcome: { contents: string; when?: string }[];
     jsonValidation: { fileMatch: string; url: string }[];
-    configuration: { properties: Record<string, { default?: unknown; minimum?: number }> };
+    configuration: {
+      properties: Record<string, {
+        default?: unknown;
+        minimum?: number;
+        items?: {
+          required?: string[];
+          additionalProperties?: boolean;
+          properties?: Record<string, { type?: string; minLength?: number; description?: string }>;
+        };
+      }>;
+    };
   };
 }
 
@@ -214,6 +224,45 @@ describe('contributions agree with the code', () => {
     for (const command of ['worktreeAgents.createWorktree', 'worktreeAgents.removeWorktree']) {
       expect(declared.has(command)).toBe(true);
       expect(manifest.contributes.menus.commandPalette).toContainEqual({ command, when: 'false' });
+    }
+  });
+
+  it('offers startAgent inline and in the context menu on projects and non-missing worktrees', () => {
+    const items = manifest.contributes.menus['view/item/context'];
+    if (items === undefined) throw new Error('expected a view/item/context menu');
+    expect(declared.has('worktreeAgents.startAgent')).toBe(true);
+    expect(manifest.contributes.menus.commandPalette).toContainEqual({ command: 'worktreeAgents.startAgent', when: 'false' });
+
+    const inline = items.filter((i) => i.command === 'worktreeAgents.startAgent' && i.group?.startsWith('inline'));
+    expect(inline).toHaveLength(1);
+    expect(inline[0]?.when).toContain('viewItem =~ /^project\\./');
+    expect(inline[0]?.when).toContain('viewItem =~ /^worktree\\.(primary|linked)$/');
+
+    const context = items.filter((i) => i.command === 'worktreeAgents.startAgent' && !i.group?.startsWith('inline'));
+    expect(context).toHaveLength(2);
+    for (const entry of context) expect(entry.group).toMatch(/^1_open/);
+    const whens = context.map((i) => i.when ?? '');
+    expect(whens.some((when) => when.includes('viewItem =~ /^project\\./'))).toBe(true);
+    expect(whens.some((when) => when.includes('viewItem =~ /^worktree\\.(primary|linked)$/'))).toBe(true);
+  });
+
+  it('declares launchCommand as an optional agent property and defaults it for the built-ins', () => {
+    const prop = manifest.contributes.configuration.properties[AGENTS_SETTING];
+    if (prop === undefined) throw new Error('expected the agents setting');
+    const items = prop.items;
+    if (items === undefined) throw new Error('expected the agents items schema');
+    expect(items.additionalProperties).toBe(false);
+    expect(items.required).toEqual(['id', 'label', 'processNames']);
+    expect(items.properties?.launchCommand).toEqual({
+      type: 'string',
+      minLength: 1,
+      description: 'Command typed into the terminal to start this agent. Agents without it are detected but not offered by Start Agent Here.',
+    });
+    const defaults = prop.default as { id: string; launchCommand?: string }[] | undefined;
+    if (!Array.isArray(defaults)) throw new Error('expected the agents default array');
+    for (const agent of defaults) {
+      if (agent.id === 'claude') expect(agent.launchCommand).toBe('claude');
+      if (agent.id === 'opencode') expect(agent.launchCommand).toBe('opencode');
     }
   });
 

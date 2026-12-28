@@ -12,31 +12,39 @@ export class VscodeSettings implements Settings {
 
   constructor(private readonly logger?: Logger) {}
 
-  terminalLocation(): TerminalLocation {
+  terminalLocation(): Promise<TerminalLocation> {
     const value = vscode.workspace.getConfiguration(CONFIG_SECTION).get<unknown>(TERMINAL_LOCATION_KEY);
-    return value === 'editor' || value === 'panel' ? value : DEFAULT_TERMINAL_LOCATION;
+    return Promise.resolve(value === 'editor' || value === 'panel' ? value : DEFAULT_TERMINAL_LOCATION);
   }
 
-  agents(): AgentDefinition[] {
+  agents(): Promise<AgentDefinition[]> {
+    return Promise.resolve(this.parseAgents().agents);
+  }
+
+  agentErrors(): Promise<string[]> {
+    return Promise.resolve(this.parseAgents().errors);
+  }
+
+  private parseAgents(): ReturnType<typeof parseAgentDefinitions> {
     const value = vscode.workspace.getConfiguration(CONFIG_SECTION).get<unknown>(AGENTS_KEY);
-    const { agents, errors } = parseAgentDefinitions(value);
-    for (const error of errors) {
+    const parsed = parseAgentDefinitions(value);
+    for (const error of parsed.errors) {
       if (this.reported.has(error)) continue;
       this.reported.add(error);
       this.logger?.warn(error);
     }
-    return agents;
+    return parsed;
   }
 
-  deleteBranchOnRemove(): DeleteBranchPolicy {
+  deleteBranchOnRemove(): Promise<DeleteBranchPolicy> {
     const value = vscode.workspace.getConfiguration(CONFIG_SECTION).get<unknown>(DELETE_BRANCH_KEY);
-    return value === 'ask' || value === 'always' || value === 'never' ? value : DEFAULT_DELETE_BRANCH_POLICY;
+    return Promise.resolve(value === 'ask' || value === 'always' || value === 'never' ? value : DEFAULT_DELETE_BRANCH_POLICY);
   }
 
-  pollIntervalMs(): number {
+  pollIntervalMs(): Promise<number> {
     const value = vscode.workspace.getConfiguration(CONFIG_SECTION).get<unknown>(POLL_INTERVAL_KEY);
     const n = typeof value === 'number' && Number.isFinite(value) ? value : DEFAULT_POLL_INTERVAL_MS;
-    return Math.max(MIN_POLL_INTERVAL_MS, n);
+    return Promise.resolve(Math.max(MIN_POLL_INTERVAL_MS, n));
   }
 
   onDidChange(listener: () => void): Disposable {

@@ -3,12 +3,22 @@ import type {
   BranchDeletion, CpuTimeReader, DeleteBranchPolicy, CwdResolver, Disposable, GitGateway, Logger, PathResolver, ProcessSnapshotProvider, ProjectStore, Settings, TerminalGateway,
   TerminalLocation, TerminalOpener, TerminalSnapshot, WorkspaceFolders, RepoRefs, ScriptConfigSource, ScriptRun, ScriptRunner, WorktreeCreation, WorktreeWriter,
 } from '../../src/application/ports';
+import type { TerminalPolicy } from '../../src/application/useCases/terminalPolicy';
 import { DEFAULT_AGENTS, type AgentDefinition } from '../../src/domain/agents';
 import type { ProcessInfo } from '../../src/domain/processes';
 import type { Worktree } from '../../src/domain/worktree';
 
 export function wt(path: string, opts: Partial<Worktree> = {}): Worktree {
   return { path, realPath: path, detached: false, bare: false, locked: false, prunable: false, isPrimary: false, branch: 'main', ...opts };
+}
+
+// A maximize-policy stub that records the repo paths it was asked about.
+export function policyReturning(value: boolean): { policy: Pick<TerminalPolicy, 'maximizePanelOnOpen'>; calls: string[] } {
+  const calls: string[] = [];
+  const policy: Pick<TerminalPolicy, 'maximizePanelOnOpen'> = {
+    maximizePanelOnOpen(repoPath: string) { calls.push(repoPath); return Promise.resolve(value); },
+  };
+  return { policy, calls };
 }
 
 class Emitter {
@@ -109,19 +119,26 @@ export class FakePaths implements PathResolver {
 }
 
 export class FakeTerminals implements TerminalOpener {
-  opened: { name: string; cwd: string; location: TerminalLocation; maximizePanel: boolean }[] = [];
-  open(request: { name: string; cwd: string; location: TerminalLocation; maximizePanel: boolean }): Promise<void> { this.opened.push(request); return Promise.resolve(); }
+  // Requests recorded exactly as passed; an absent `command` stays absent (exactOptionalPropertyTypes).
+  opened: { name: string; cwd: string; location: TerminalLocation; maximizePanel: boolean; command?: string }[] = [];
+  open(request: { name: string; cwd: string; location: TerminalLocation; maximizePanel: boolean; command?: string }): Promise<void> { this.opened.push(request); return Promise.resolve(); }
 }
 
 export class FakeSettings extends Emitter implements Settings {
   location: TerminalLocation = 'panel';
   agentDefs: AgentDefinition[] = DEFAULT_AGENTS.map((a) => ({ ...a }));
+  configErrors: string[] = [];
   pollMs = 3000;
   deletePolicy: DeleteBranchPolicy = 'ask';
-  terminalLocation(): TerminalLocation { return this.location; }
-  agents(): AgentDefinition[] { return this.agentDefs; }
-  pollIntervalMs(): number { return this.pollMs; }
-  deleteBranchOnRemove(): DeleteBranchPolicy { return this.deletePolicy; }
+  agentPaths: (string | undefined)[] = [];
+  terminalLocation(): Promise<TerminalLocation> { return Promise.resolve(this.location); }
+  agents(repoPath?: string): Promise<AgentDefinition[]> {
+    this.agentPaths.push(repoPath);
+    return Promise.resolve(this.agentDefs);
+  }
+  agentErrors(): Promise<string[]> { return Promise.resolve([...this.configErrors]); }
+  pollIntervalMs(): Promise<number> { return Promise.resolve(this.pollMs); }
+  deleteBranchOnRemove(): Promise<DeleteBranchPolicy> { return Promise.resolve(this.deletePolicy); }
 }
 
 export class FakeProcessSnapshot implements ProcessSnapshotProvider {
@@ -176,6 +193,7 @@ export class MemoryLogger implements Logger {
 export class FakeScriptConfig implements ScriptConfigSource {
   constructor(public text?: string, public readError?: Error) {}
   created: string[] = [];
+  private readonly listeners = new Set<() => void>();
   location(): string { return '/cfg/scripts.json'; }
   readText(): Promise<string | undefined> {
     if (this.readError) return Promise.reject(this.readError);
@@ -185,6 +203,12 @@ export class FakeScriptConfig implements ScriptConfigSource {
     this.created.push(template);
     return Promise.resolve(this.location());
   }
+  onDidChange(listener: () => void): Disposable {
+    this.listeners.add(listener);
+    return { dispose: () => { this.listeners.delete(listener); } };
+  }
+  fire(): void { for (const listener of [...this.listeners]) listener(); }
+  listenerCount(): number { return this.listeners.size; }
 }
 
 export class FakeScriptRunner implements ScriptRunner {

@@ -40,7 +40,7 @@ export interface WorktreeWriter {
   // Without `force` the Git extension asks about a dirty worktree itself; with it the caller has already asked.
   remove(repoPath: string, worktreePath: string, label: string, force: boolean): Promise<void>;
 }
-export interface ScriptConfigSource {
+export interface ScriptConfigSource extends ChangeSource {
   location(): string;
   // undefined when the file does not exist yet.
   readText(): Promise<string | undefined>;
@@ -58,12 +58,16 @@ export interface PathResolver { realpath(path: string): Promise<string> }
 export type TerminalLocation = 'panel' | 'editor';
 export type DeleteBranchPolicy = 'ask' | 'always' | 'never';
 export interface Settings extends ChangeSource {
-  terminalLocation(): TerminalLocation;
-  agents(): AgentDefinition[];
-  pollIntervalMs(): number;
-  deleteBranchOnRemove(): DeleteBranchPolicy;
+  terminalLocation(): Promise<TerminalLocation>;
+  // repoPath lets per-project launchCommands override launchCommand for that project.
+  agents(repoPath?: string): Promise<AgentDefinition[]>;
+  // Parse errors for agents, reported separately from the valid entries.
+  agentErrors(repoPath?: string): Promise<string[]>;
+  pollIntervalMs(): Promise<number>;
+  deleteBranchOnRemove(): Promise<DeleteBranchPolicy>;
 }
-export interface TerminalOpener { open(request: { name: string; cwd: string; location: TerminalLocation; maximizePanel: boolean }): Promise<void> }
+// `command` is typed and executed in the new terminal after it opens.
+export interface TerminalOpener { open(request: { name: string; cwd: string; location: TerminalLocation; maximizePanel: boolean; command?: string }): Promise<void> }
 export interface TerminalSnapshot { id: string; name: string; shellPid?: number; shellIntegrationCwd?: string; creationCwd?: string }
 export interface TerminalGateway extends ChangeSource {
   list(): Promise<TerminalSnapshot[]>;
