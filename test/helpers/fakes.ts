@@ -193,6 +193,7 @@ export class MemoryLogger implements Logger {
 export class FakeScriptConfig implements ScriptConfigSource {
   constructor(public text?: string, public readError?: Error) {}
   created: string[] = [];
+  private readonly listeners = new Set<() => void>();
   location(): string { return '/cfg/scripts.json'; }
   readText(): Promise<string | undefined> {
     if (this.readError) return Promise.reject(this.readError);
@@ -202,6 +203,12 @@ export class FakeScriptConfig implements ScriptConfigSource {
     this.created.push(template);
     return Promise.resolve(this.location());
   }
+  onDidChange(listener: () => void): Disposable {
+    this.listeners.add(listener);
+    return { dispose: () => { this.listeners.delete(listener); } };
+  }
+  fire(): void { for (const listener of [...this.listeners]) listener(); }
+  listenerCount(): number { return this.listeners.size; }
 }
 
 export class FakeScriptRunner implements ScriptRunner {

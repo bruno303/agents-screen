@@ -40,7 +40,7 @@ export interface WorktreeWriter {
   // Without `force` the Git extension asks about a dirty worktree itself; with it the caller has already asked.
   remove(repoPath: string, worktreePath: string, label: string, force: boolean): Promise<void>;
 }
-export interface ScriptConfigSource {
+export interface ScriptConfigSource extends ChangeSource {
   location(): string;
   // undefined when the file does not exist yet.
   readText(): Promise<string | undefined>;

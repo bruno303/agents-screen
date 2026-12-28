@@ -156,13 +156,13 @@ export function registerCommands(deps: CommandDeps): vscode.Disposable[] {
 
   // Shared by the command and the post-create notification so both start agents the same way.
   const startAgentFlow = async (project: Project, worktree: Worktree): Promise<void> => {
-    const launchable = await deps.startAgent.launchable(project.path);
-    if (launchable.length === 0) throw new NoLaunchCommandError();
-    // A broken entry must not be silently ignored while another agent still starts.
+    // A broken entry must not be silently ignored, even when nothing ends up launchable.
     const configErrors = await deps.startAgent.agentErrors(project.path);
     if (configErrors.length > 0) {
       void vscode.window.showWarningMessage(`Worktree Agents: ${configErrors.join(' ')}`);
     }
+    const launchable = await deps.startAgent.launchable(project.path);
+    if (launchable.length === 0) throw new NoLaunchCommandError();
 
     // One agent starts directly; several ask, and the picked item carries its agent.
     let agent: LaunchableAgent | undefined = launchable[0];

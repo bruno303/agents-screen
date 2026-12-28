@@ -1027,6 +1027,24 @@ describe('registerCommands', () => {
       expect(vscodeStub().messages[0]).toContain('Worktree Agents: No launch command is configured');
     });
 
+    it('shows config errors before the guarded error when nothing is launchable', async () => {
+      const s = setup();
+      s.settings.agentDefs = [
+        { id: 'codex', label: 'Codex', processNames: ['codex'], ignoreSubcommands: [], argsPatterns: [] },
+      ];
+      s.settings.configErrors = ['agents[0]: "launchCommand" must be a non-empty string.'];
+      const openSpy = vi.spyOn(s.deps.openTerminal, 'execute');
+      register(s.deps);
+
+      await runCommand('worktreeAgents.startAgent', projectTreeNode());
+
+      expect(openSpy).not.toHaveBeenCalled();
+      expect(vscodeStub().messages).toEqual([
+        'Worktree Agents: agents[0]: "launchCommand" must be a non-empty string.',
+        'Worktree Agents: No launch command is configured. Set "launchCommand" on an agent in scripts.json ("agents") or in worktreeAgents.agents.',
+      ]);
+    });
+
     it('warns about invalid agent configuration and still starts a launchable agent', async () => {
       const s = setup();
       s.settings.agentDefs = [

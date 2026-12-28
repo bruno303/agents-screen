@@ -3,12 +3,14 @@ import {
   agentsFor, deleteBranchOnRemoveFor, pollIntervalMsFor, terminalLocationFor,
   type WorktreeConfig, type WorktreeConfigEntry,
 } from '../domain/scriptConfig';
-import type { DeleteBranchPolicy, Logger, PathResolver, ScriptConfigSource, Settings, TerminalLocation } from './ports';
+import type { DeleteBranchPolicy, Disposable, Logger, PathResolver, ScriptConfigSource, Settings, TerminalLocation } from './ports';
 import { resolveWorktreeConfig } from './worktreeConfig';
 
 // The extension's own config file wins; VS Code settings stay as the fallback for older setups.
 export class ConfigFileSettings implements Settings {
   private readonly reported = new Set<string>();
+  private readonly listeners = new Set<() => void>();
+  private subscriptions: Disposable[] | undefined;
 
   constructor(private readonly deps: {
     file: ScriptConfigSource;
@@ -34,6 +36,7 @@ export class ConfigFileSettings implements Settings {
   async agentErrors(repoPath?: string): Promise<string[]> {
     const resolved = await this.resolve(repoPath);
     if ('error' in resolved) return [resolved.error, ...(await this.deps.fallback.agentErrors(repoPath))];
+    if (resolved.config.agentErrors !== undefined) return resolved.config.agentErrors;
     return resolved.config.agents === undefined ? await this.deps.fallback.agentErrors(repoPath) : [];
   }
 
@@ -49,8 +52,21 @@ export class ConfigFileSettings implements Settings {
     return 'error' in resolved ? fallback : deleteBranchOnRemoveFor(resolved.config, fallback);
   }
 
-  onDidChange(listener: () => void): { dispose(): void } {
-    return this.deps.fallback.onDidChange(listener);
+  onDidChange(listener: () => void): Disposable {
+    this.listeners.add(listener);
+    if (this.subscriptions === undefined) {
+      const notify = (): void => { for (const active of [...this.listeners]) active(); };
+      this.subscriptions = [this.deps.fallback.onDidChange(notify), this.deps.file.onDidChange(notify)];
+    }
+    return {
+      dispose: () => {
+        this.listeners.delete(listener);
+        if (this.listeners.size === 0 && this.subscriptions !== undefined) {
+          for (const subscription of this.subscriptions) subscription.dispose();
+          this.subscriptions = undefined;
+        }
+      },
+    };
   }
 
   private async resolve(repoPath?: string): Promise<{ config: WorktreeConfig; project: WorktreeConfigEntry | undefined } | { error: string }> {

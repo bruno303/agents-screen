@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { ConfigFileSettings } from '../../src/application/configFileSettings';
 import { DEFAULT_AGENTS } from '../../src/domain/agents';
 import { FakePaths, FakeScriptConfig, FakeSettings, MemoryLogger } from '../helpers/fakes';
@@ -8,7 +8,7 @@ function setup(text: string | undefined, paths: Record<string, string> = {}) {
   const fallback = new FakeSettings();
   const logger = new MemoryLogger();
   const settings = new ConfigFileSettings({ file, paths: new FakePaths(paths), home: '/home/me', fallback, logger });
-  return { settings, fallback, logger };
+  return { settings, fallback, file, logger };
 }
 
 describe('ConfigFileSettings', () => {
@@ -77,5 +77,37 @@ describe('ConfigFileSettings', () => {
     const { settings, fallback } = setup(JSON.stringify({}));
     fallback.configErrors = ['agents[0]: "launchCommand" must be a non-empty string.'];
     expect(await settings.agentErrors('/p/app')).toEqual(['agents[0]: "launchCommand" must be a non-empty string.']);
+  });
+
+  it('keeps valid config agents and other settings when one agent entry is invalid', async () => {
+    const text = JSON.stringify({
+      terminalLocation: 'editor',
+      agents: [
+        { id: 'claude', label: 'Claude Code', processNames: ['claude'], launchCommand: '/home/me/bin/claude' },
+        { id: 'broken', label: 'Broken', processNames: ['broken'], launchCommand: '   ' },
+      ],
+    });
+    const { settings } = setup(text);
+    expect(await settings.terminalLocation()).toBe('editor');
+    expect((await settings.agents()).map((a) => a.id)).toEqual(['claude', 'broken']);
+    expect((await settings.agents()).find((a) => a.id === 'claude')?.launchCommand).toBe('/home/me/bin/claude');
+    expect(await settings.agentErrors()).toEqual(['agents[1]: "launchCommand" must be a non-empty string.']);
+  });
+
+  it('notifies on config file and VS Code setting changes until the last listener disposes', () => {
+    const { settings, fallback, file } = setup(JSON.stringify({}));
+    const listener = vi.fn();
+    const subscription = settings.onDidChange(listener);
+
+    file.fire();
+    fallback.fire();
+    expect(listener).toHaveBeenCalledTimes(2);
+    expect(file.listenerCount()).toBe(1);
+
+    subscription.dispose();
+    file.fire();
+    fallback.fire();
+    expect(listener).toHaveBeenCalledTimes(2);
+    expect(file.listenerCount()).toBe(0);
   });
 });

@@ -27,23 +27,19 @@ export interface WorktreeConfig {
   pollIntervalMs?: number;
   deleteBranchOnRemove?: DeleteBranchPolicySetting;
   agents?: AgentDefinition[];
+  // Entry-level errors from agents; the valid entries stay usable for detection and launching.
+  agentErrors?: string[];
 }
 
 export type WorktreeConfigParse = { config: WorktreeConfig } | { error: string };
 
-// Shown the first time the file is opened for editing. The placeholder path
-// matches no repository, so the sample cannot run anything by accident.
+// Shown the first time the file is opened for editing. It only carries the
+// default/projects blocks so creating it never overrides VS Code settings or
+// agents; the placeholder path matches no repository.
 export const WORKTREE_CONFIG_TEMPLATE = `{
-  "terminalLocation": "panel",
-  "pollIntervalMs": 3000,
-  "deleteBranchOnRemove": "ask",
-  "agents": [
-    { "id": "claude", "label": "Claude Code", "processNames": ["claude"], "ignoreSubcommands": [], "argsPatterns": [], "launchCommand": "claude" },
-    { "id": "opencode", "label": "OpenCode", "processNames": ["opencode"], "ignoreSubcommands": ["serve", "web"], "argsPatterns": [], "launchCommand": "opencode" }
-  ],
-  "default": { "setup": [], "teardown": [], "closeTerminalsOnRemove": true, "maximizePanelOnOpen": false, "launchCommands": {} },
+  "default": { "setup": [], "teardown": [], "closeTerminalsOnRemove": true, "maximizePanelOnOpen": false },
   "projects": {
-    "/path/to/your/repo": { "setup": ["npm ci"], "teardown": [], "launchCommands": { "claude": "claude --continue" } }
+    "/path/to/your/repo": { "setup": ["npm ci"], "teardown": [] }
   }
 }
 `;
@@ -114,10 +110,10 @@ function parseDeleteBranchPolicy(value: unknown): Parsed<DeleteBranchPolicySetti
     : { error: '"deleteBranchOnRemove" must be "ask", "always" or "never"' };
 }
 
-function parseAgents(value: unknown): Parsed<AgentDefinition[]> {
+function parseAgents(value: unknown): Parsed<{ agents: AgentDefinition[]; errors: string[] }> {
   if (!Array.isArray(value)) return { error: '"agents" must be an array of agent definitions' };
   const parsed = parseAgentDefinitions(value);
-  return parsed.errors.length > 0 ? { error: `"agents": ${parsed.errors.join(' ')}` } : { value: parsed.agents };
+  return { value: { agents: parsed.agents, errors: parsed.errors } };
 }
 
 function parseProjects(value: unknown): Parsed<ProjectConfig[]> {
@@ -141,7 +137,10 @@ const TOP_LEVEL_FIELDS: Record<string, (config: WorktreeConfig, value: unknown) 
   terminalLocation: (config, value) => applyParsed(parseTerminalLocation(value), (parsed) => { config.terminalLocation = parsed; }),
   pollIntervalMs: (config, value) => applyParsed(parsePollInterval(value), (parsed) => { config.pollIntervalMs = parsed; }),
   deleteBranchOnRemove: (config, value) => applyParsed(parseDeleteBranchPolicy(value), (parsed) => { config.deleteBranchOnRemove = parsed; }),
-  agents: (config, value) => applyParsed(parseAgents(value), (parsed) => { config.agents = parsed; }),
+  agents: (config, value) => applyParsed(parseAgents(value), ({ agents, errors }) => {
+    config.agents = agents;
+    if (errors.length > 0) config.agentErrors = errors;
+  }),
 };
 
 function applyTopLevel(config: WorktreeConfig, key: string, value: unknown): string | undefined {

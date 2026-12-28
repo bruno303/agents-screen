@@ -1,6 +1,7 @@
+import { watchFile, unwatchFile, type Stats } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join } from 'node:path';
-import type { ScriptConfigSource } from '../../application/ports';
+import type { Disposable, ScriptConfigSource } from '../../application/ports';
 
 // XDG_CONFIG_HOME is rarely set on macOS; ~/.config is the shared fallback on both platforms,
 // and the one place a dotfiles repo can carry along.
@@ -37,5 +38,21 @@ export class FileScriptConfigSource implements ScriptConfigSource {
       if (!(typeof e === 'object' && e !== null && (e as { code?: unknown }).code === 'EEXIST')) throw e;
     });
     return this.path;
+  }
+
+  onDidChange(listener: () => void): Disposable {
+    const changed = (current: Stats, previous: Stats): void => {
+      if (current.mtimeMs !== previous.mtimeMs || current.size !== previous.size || current.ino !== previous.ino) listener();
+    };
+    // watchFile also works before the file exists, so creating it later is picked up.
+    watchFile(this.path, { interval: 500, persistent: false }, changed);
+    let disposed = false;
+    return {
+      dispose: () => {
+        if (disposed) return;
+        disposed = true;
+        unwatchFile(this.path, changed);
+      },
+    };
   }
 }

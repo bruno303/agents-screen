@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FileScriptConfigSource, scriptConfigPath } from '../../src/infrastructure/fs/fileScriptConfigSource';
 import { createTempDir } from '../helpers/gitFixture';
 
@@ -47,5 +47,24 @@ describe('FileScriptConfigSource', () => {
     const dir = tmp();
     mkdirSync(join(dir, 'scripts.json'));
     await expect(new FileScriptConfigSource(join(dir, 'scripts.json')).readText()).rejects.toThrow();
+  });
+
+  it('notifies on file changes until disposed', async () => {
+    const dir = tmp();
+    const path = join(dir, 'scripts.json');
+    const source = new FileScriptConfigSource(path);
+    const listener = vi.fn();
+    const subscription = source.onDidChange(listener);
+    writeFileSync(path, '{}');
+    const deadline = Date.now() + 3000;
+    while (listener.mock.calls.length === 0 && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    expect(listener).toHaveBeenCalled();
+    const count = listener.mock.calls.length;
+    subscription.dispose();
+    writeFileSync(path, '{"default":{}}');
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    expect(listener.mock.calls.length).toBe(count);
   });
 });

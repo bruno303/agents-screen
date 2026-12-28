@@ -29,16 +29,15 @@ describe('parseWorktreeConfig', () => {
     expect(config.projects).toEqual([{ path: '/r', config: { closeTerminalsOnRemove: true } }]);
   });
 
-  it('ships a template with closeTerminalsOnRemove and maximizePanelOnOpen in default', () => {
+  it('ships a minimal template that does not override VS Code settings', () => {
     const config = parsed(JSON.parse(WORKTREE_CONFIG_TEMPLATE));
-    expect(config.defaults).toEqual({ setup: [], teardown: [], closeTerminalsOnRemove: true, maximizePanelOnOpen: false, launchCommands: {} });
-    expect(config.terminalLocation).toBe('panel');
-    expect(config.pollIntervalMs).toBe(3000);
-    expect(config.deleteBranchOnRemove).toBe('ask');
-    expect(config.agents?.map((a) => a.launchCommand)).toEqual(['claude', 'opencode']);
+    expect(config.defaults).toEqual({ setup: [], teardown: [], closeTerminalsOnRemove: true, maximizePanelOnOpen: false });
+    expect(config.terminalLocation).toBeUndefined();
+    expect(config.pollIntervalMs).toBeUndefined();
+    expect(config.deleteBranchOnRemove).toBeUndefined();
+    expect(config.agents).toBeUndefined();
     expect(WORKTREE_CONFIG_TEMPLATE).toContain('"closeTerminalsOnRemove": true');
     expect(WORKTREE_CONFIG_TEMPLATE).toContain('"maximizePanelOnOpen": false');
-    expect(WORKTREE_CONFIG_TEMPLATE).toContain('"launchCommands"');
   });
 
   it('reads terminal, poll, branch, agent and launch-command overrides', () => {
@@ -56,6 +55,20 @@ describe('parseWorktreeConfig', () => {
     expect(config.agents).toEqual([{ id: 'x', label: 'X', processNames: ['x'], ignoreSubcommands: [], argsPatterns: [], launchCommand: 'x' }]);
     expect(config.defaults.launchCommands).toEqual({ x: 'x --default' });
     expect(config.projects).toEqual([{ path: '/r', config: { launchCommands: { x: 'x --project' } } }]);
+  });
+
+  it('keeps valid agents and records entry errors without rejecting the file', () => {
+    const config = parsed({
+      terminalLocation: 'editor',
+      agents: [
+        { id: 'claude', label: 'Claude Code', processNames: ['claude'], launchCommand: '/home/me/bin/claude' },
+        { id: 'broken', label: 'Broken', processNames: ['broken'], launchCommand: ' ' },
+      ],
+    });
+    expect(config.terminalLocation).toBe('editor');
+    expect(config.agents?.find((a) => a.id === 'claude')?.launchCommand).toBe('/home/me/bin/claude');
+    expect(config.agents?.find((a) => a.id === 'broken')?.launchCommand).toBeUndefined();
+    expect(config.agentErrors).toEqual(['agents[1]: "launchCommand" must be a non-empty string.']);
   });
 
   it('reads maximizePanelOnOpen for default and projects', () => {
@@ -83,7 +96,6 @@ describe('parseWorktreeConfig', () => {
     ['a non-numeric pollIntervalMs', '{"pollIntervalMs":"3000"}', '"pollIntervalMs" must be a number >= 1000'],
     ['an invalid deleteBranchOnRemove', '{"deleteBranchOnRemove":"sometimes"}', '"deleteBranchOnRemove" must be "ask", "always" or "never"'],
     ['a non-array agents value', '{"agents":{}}', '"agents" must be an array of agent definitions'],
-    ['an invalid agent entry', '{"agents":[{"id":"x"}]}', '"agents": agents[0]'],
     ['projects as a list', '{"projects":[]}', '"projects" must be an object'],
     ['a project that is not an object', '{"projects":{"/r":["a"]}}', '"projects"."/r"'],
   ])('rejects %s', (_name, text, message) => {

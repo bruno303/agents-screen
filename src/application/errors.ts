@@ -30,14 +30,14 @@ export class WorktreeBranchAlreadyUsedError extends Error {
 
 export class NoLaunchCommandError extends Error {
   constructor() {
-    super('No launch command is configured. Set "launchCommand" on an agent in worktreeAgents.agents.');
+    super('No launch command is configured. Set "launchCommand" on an agent in scripts.json ("agents") or in worktreeAgents.agents.');
     this.name = 'NoLaunchCommandError';
   }
 }
 
 export class AgentNotLaunchableError extends Error {
   constructor(readonly agentId: string) {
-    super(`Agent "${agentId}" is not configured with a launchCommand in worktreeAgents.agents.`);
+    super(`Agent "${agentId}" is not configured with a launchCommand in scripts.json ("agents") or in worktreeAgents.agents.`);
     this.name = 'AgentNotLaunchableError';
   }
 }
