@@ -31,6 +31,67 @@ function stringArray(v: unknown): string[] | undefined {
   return Array.isArray(v) && v.every((x) => typeof x === 'string') ? v : undefined;
 }
 
+function parseRequiredProcessNames(value: unknown): string[] | undefined {
+  const list = stringArray(value);
+  return list !== undefined && list.length > 0 && list.every(isNonEmptyString) ? list : undefined;
+}
+
+function parseOptionalStringArray(value: unknown, field: string, where: string): { value: string[] } | { error: string } {
+  if (value === undefined) return { value: [] };
+  const list = stringArray(value);
+  return list === undefined
+    ? { error: `${where}: "${field}" must be an array of strings.` }
+    : { value: list };
+}
+
+function patternError(patterns: readonly string[], where: string): string | undefined {
+  for (const pattern of patterns) {
+    try {
+      new RegExp(pattern);
+    } catch {
+      return `${where}: invalid regular expression "${pattern}".`;
+    }
+  }
+  return undefined;
+}
+
+type AgentBase = Omit<AgentDefinition, 'launchCommand'>;
+
+function parseAgentBase(raw: Record<string, unknown>, where: string, ids: Set<string>): { base: AgentBase } | { error: string } {
+  if (!isNonEmptyString(raw.id)) return { error: `${where}: "id" must be a non-empty string.` };
+  if (ids.has(raw.id)) return { error: `${where}: duplicate id "${raw.id}".` };
+  if (!isNonEmptyString(raw.label)) return { error: `${where}: "label" must be a non-empty string.` };
+
+  const processNames = parseRequiredProcessNames(raw.processNames);
+  if (processNames === undefined) {
+    return { error: `${where}: "processNames" must be a non-empty array of non-empty strings.` };
+  }
+  const ignore = parseOptionalStringArray(raw.ignoreSubcommands, 'ignoreSubcommands', where);
+  if ('error' in ignore) return ignore;
+  const patterns = parseOptionalStringArray(raw.argsPatterns, 'argsPatterns', where);
+  if ('error' in patterns) return patterns;
+
+  const regexError = patternError(patterns.value, where);
+  if (regexError !== undefined) return { error: regexError };
+
+  return {
+    base: {
+      id: raw.id,
+      label: raw.label,
+      processNames,
+      ignoreSubcommands: ignore.value,
+      argsPatterns: patterns.value,
+    },
+  };
+}
+
+// A bad launchCommand keeps the agent detectable; it just cannot be launched.
+function parseLaunchCommand(value: unknown, where: string): { command?: string; error?: string } {
+  if (value === undefined) return {};
+  if (isNonEmptyString(value)) return { command: value.trim() };
+  return { error: `${where}: "launchCommand" must be a non-empty string.` };
+}
+
 export function parseAgentDefinitions(value: unknown): { agents: AgentDefinition[]; errors: string[] } {
   if (!Array.isArray(value)) {
     return { agents: defaults(), errors: ['worktreeAgents.agents must be an array; using defaults.'] };
@@ -47,55 +108,18 @@ export function parseAgentDefinitions(value: unknown): { agents: AgentDefinition
       return;
     }
     const raw = item as Record<string, unknown>;
-    if (!isNonEmptyString(raw.id)) {
-      errors.push(`${where}: "id" must be a non-empty string.`);
+    const parsed = parseAgentBase(raw, where, ids);
+    if ('error' in parsed) {
+      errors.push(parsed.error);
       return;
     }
-    if (ids.has(raw.id)) {
-      errors.push(`${where}: duplicate id "${raw.id}".`);
-      return;
-    }
-    if (!isNonEmptyString(raw.label)) {
-      errors.push(`${where}: "label" must be a non-empty string.`);
-      return;
-    }
-    const processNames = stringArray(raw.processNames);
-    if (!processNames || processNames.length === 0 || !processNames.every(isNonEmptyString)) {
-      errors.push(`${where}: "processNames" must be a non-empty array of non-empty strings.`);
-      return;
-    }
-    const ignoreSubcommands = raw.ignoreSubcommands === undefined ? [] : stringArray(raw.ignoreSubcommands);
-    if (!ignoreSubcommands) {
-      errors.push(`${where}: "ignoreSubcommands" must be an array of strings.`);
-      return;
-    }
-    const argsPatterns = raw.argsPatterns === undefined ? [] : stringArray(raw.argsPatterns);
-    if (!argsPatterns) {
-      errors.push(`${where}: "argsPatterns" must be an array of strings.`);
-      return;
-    }
-    for (const pattern of argsPatterns) {
-      try {
-        new RegExp(pattern);
-      } catch {
-        errors.push(`${where}: invalid regular expression "${pattern}".`);
-        return;
-      }
-    }
-    // A bad launchCommand keeps the agent detectable; it just cannot be launched.
-    let launchCommand: string | undefined;
-    if (raw.launchCommand !== undefined) {
-      if (isNonEmptyString(raw.launchCommand)) launchCommand = raw.launchCommand.trim();
-      else errors.push(`${where}: "launchCommand" must be a non-empty string.`);
-    }
-    ids.add(raw.id);
+
+    const launch = parseLaunchCommand(raw.launchCommand, where);
+    if (launch.error !== undefined) errors.push(launch.error);
+    ids.add(parsed.base.id);
     agents.push({
-      id: raw.id,
-      label: raw.label,
-      processNames,
-      ignoreSubcommands,
-      argsPatterns,
-      ...(launchCommand === undefined ? {} : { launchCommand }),
+      ...parsed.base,
+      ...(launch.command === undefined ? {} : { launchCommand: launch.command }),
     });
   });
 
