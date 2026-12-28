@@ -42,6 +42,19 @@ npm run build:e2e               # compiles the E2E launcher and suite into dist-
 npm run test:e2e                # builds, then runs the E2E suite in a real VS Code (needs a display; headless Linux: xvfb-run -a npm run test:e2e)
 ```
 
+## Agent hooks
+
+Project hooks run `scripts/agent-check.sh` automatically; the CI gate (`npm run ci`) remains the source of truth.
+
+```bash
+bash scripts/agent-check.sh --file src/domain/agents.ts   # ESLint on the given files only
+bash scripts/agent-check.sh                               # full gate (npm run ci)
+```
+
+- `--file` ignores paths outside `src/` and `test/`, unsupported extensions and missing files, and exits 0 when nothing is left to check.
+- Claude Code (`.claude/settings.json`): `PostToolUse` on `Edit|Write` runs `--file` with a 30s timeout and exits 2 with the ESLint output on failure; `Stop` runs the full gate with a 300s timeout and blocks stopping on failure.
+- OpenCode (`.opencode/plugins/agent-check/index.ts`, plugin V2): `execute.after` runs `--file` for `edit`, `write` and `patch` and appends the failure to the tool result; `experimental.idle` runs the full gate only for sessions that edited the repo, wakes the session with the failure via `session.synthetic` up to 3 consecutive times, and never runs for read-only tools. The plugin is ignored by the repo's ESLint and VSIX.
+
 ## Releasing
 
 - Prerequisite: a Trusted Publishing policy on the VS Code Marketplace publisher `bruno-oliveira-812` for repo `bruno303/agents-screen` and workflow `.github/workflows/release.yml`. No Marketplace secret or PAT is stored in GitHub.

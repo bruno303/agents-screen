@@ -1,0 +1,27 @@
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "^(Edit|Write)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "p=$(node -e 'let s=\"\";process.stdin.on(\"data\",d=>s+=d).on(\"end\",()=>{try{const j=JSON.parse(s);if(typeof j.tool_input?.file_path===\"string\")process.stdout.write(j.tool_input.file_path)}catch{}})'); if [ -n \"$p\" ]; then \"${CLAUDE_PROJECT_DIR:-.}/scripts/agent-check.sh\" --file \"$p\" >&2 || exit 2; fi",
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PROJECT_DIR:-.}/scripts/agent-check.sh\" >&2 || exit 2",
+            "timeout": 300
+          }
+        ]
+      }
+    ]
+  }
+}

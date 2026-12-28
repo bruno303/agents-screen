@@ -11,6 +11,7 @@ All notable changes to this project are documented here. The format follows
 - Creating a worktree from an existing branch: choose **Existing branch** to pick a free local branch or a remote branch (which creates a local tracking branch). Branches checked out in another worktree are not offered and are rejected with a clear error.
 - Removing a worktree closes the terminals linked to it before deletion. This is controlled by `closeTerminalsOnRemove` in `scripts.json` `default` and per-project entries (default `true`).
 - `maximizePanelOnOpen` in `scripts.json` `default` and per-project entries (default `false`): when `true`, **Open Terminal Here** and the **Open Terminal** button offered after creating a worktree maximize the panel, for `worktreeAgents.terminalLocation` `panel` only. Focusing an existing terminal does not change the panel size.
+- Project-level verification hooks for Claude Code and OpenCode: `scripts/agent-check.sh` lints changed files on edits and runs `npm run ci` as a full gate, wired through `.claude/settings.json` and `.opencode/plugins/agent-check/index.ts`. Edits outside `src/`/`test/` and read-only tools are ignored.
 
 ### Changed
 

@@ -17,6 +17,8 @@ tsconfig.json
 node_modules/**
 **/*.map
 .agents/**
+.claude/**
+.opencode/**
 scripts/**
 sonar-project.properties
 coverage/**
