@@ -64,29 +64,34 @@ function parseLaunchCommands(value: unknown, where: string): Record<string, stri
   return commands;
 }
 
+function parseConfigEntryValue(config: WorktreeConfigEntry, key: string, entry: unknown, where: string): string | undefined {
+  if (key === 'closeTerminalsOnRemove' || key === 'maximizePanelOnOpen') {
+    if (typeof entry !== 'boolean') return `${where}.${key} must be true or false`;
+    config[key] = entry;
+    return undefined;
+  }
+  if (key === 'setup' || key === 'teardown') {
+    if (!Array.isArray(entry) || entry.some((command) => typeof command !== 'string' || command.trim() === '')) {
+      return `${where}.${key} must be a list of non-empty command strings`;
+    }
+    config[key] = entry as string[];
+    return undefined;
+  }
+  if (key === 'launchCommands') {
+    const parsed = parseLaunchCommands(entry, where);
+    if (typeof parsed === 'string') return parsed;
+    config.launchCommands = parsed;
+    return undefined;
+  }
+  return `${where}: unknown key "${key}" (expected "setup", "teardown", "closeTerminalsOnRemove", "maximizePanelOnOpen" or "launchCommands")`;
+}
+
 function parseConfigEntry(value: unknown, where: string): WorktreeConfigEntry | string {
   if (!isRecord(value)) return `${where} must be an object with "setup", "teardown", "closeTerminalsOnRemove", "maximizePanelOnOpen" and/or "launchCommands"`;
   const config: WorktreeConfigEntry = {};
   for (const [key, entry] of Object.entries(value)) {
-    if (key === 'closeTerminalsOnRemove' || key === 'maximizePanelOnOpen') {
-      if (typeof entry !== 'boolean') return `${where}.${key} must be true or false`;
-      config[key] = entry;
-      continue;
-    }
-    if (key === 'setup' || key === 'teardown') {
-      if (!Array.isArray(entry) || entry.some((command) => typeof command !== 'string' || command.trim() === '')) {
-        return `${where}.${key} must be a list of non-empty command strings`;
-      }
-      config[key] = entry as string[];
-      continue;
-    }
-    if (key === 'launchCommands') {
-      const parsed = parseLaunchCommands(entry, where);
-      if (typeof parsed === 'string') return parsed;
-      config.launchCommands = parsed;
-      continue;
-    }
-    return `${where}: unknown key "${key}" (expected "setup", "teardown", "closeTerminalsOnRemove", "maximizePanelOnOpen" or "launchCommands")`;
+    const error = parseConfigEntryValue(config, key, entry, where);
+    if (error !== undefined) return error;
   }
   return config;
 }
@@ -115,6 +120,30 @@ function parseAgents(value: unknown): Parsed<AgentDefinition[]> {
   return parsed.errors.length > 0 ? { error: `"agents": ${parsed.errors.join(' ')}` } : { value: parsed.agents };
 }
 
+function parseProjects(value: unknown): Parsed<ProjectConfig[]> {
+  if (!isRecord(value)) return { error: '"projects" must be an object keyed by repository path' };
+  const projects: ProjectConfig[] = [];
+  for (const [path, entry] of Object.entries(value)) {
+    const parsed = parseConfigEntry(entry, `"projects"."${path}"`);
+    if (typeof parsed === 'string') return { error: parsed };
+    projects.push({ path, config: parsed });
+  }
+  return { value: projects };
+}
+
+function applyParsed<T>(parsed: Parsed<T>, set: (value: T) => void): string | undefined {
+  if ('error' in parsed) return parsed.error;
+  set(parsed.value);
+  return undefined;
+}
+
+const TOP_LEVEL_FIELDS: Record<string, (config: WorktreeConfig, value: unknown) => string | undefined> = {
+  terminalLocation: (config, value) => applyParsed(parseTerminalLocation(value), (parsed) => { config.terminalLocation = parsed; }),
+  pollIntervalMs: (config, value) => applyParsed(parsePollInterval(value), (parsed) => { config.pollIntervalMs = parsed; }),
+  deleteBranchOnRemove: (config, value) => applyParsed(parseDeleteBranchPolicy(value), (parsed) => { config.deleteBranchOnRemove = parsed; }),
+  agents: (config, value) => applyParsed(parseAgents(value), (parsed) => { config.agents = parsed; }),
+};
+
 function applyTopLevel(config: WorktreeConfig, key: string, value: unknown): string | undefined {
   if (key === '$schema') return undefined;
   if (key === 'default') {
@@ -124,39 +153,15 @@ function applyTopLevel(config: WorktreeConfig, key: string, value: unknown): str
     return undefined;
   }
   if (key === 'projects') {
-    if (!isRecord(value)) return '"projects" must be an object keyed by repository path';
-    for (const [path, entry] of Object.entries(value)) {
-      const parsed = parseConfigEntry(entry, `"projects"."${path}"`);
-      if (typeof parsed === 'string') return parsed;
-      config.projects.push({ path, config: parsed });
-    }
-    return undefined;
-  }
-  if (key === 'terminalLocation') {
-    const parsed = parseTerminalLocation(value);
+    const parsed = parseProjects(value);
     if ('error' in parsed) return parsed.error;
-    config.terminalLocation = parsed.value;
+    config.projects = parsed.value;
     return undefined;
   }
-  if (key === 'pollIntervalMs') {
-    const parsed = parsePollInterval(value);
-    if ('error' in parsed) return parsed.error;
-    config.pollIntervalMs = parsed.value;
-    return undefined;
-  }
-  if (key === 'deleteBranchOnRemove') {
-    const parsed = parseDeleteBranchPolicy(value);
-    if ('error' in parsed) return parsed.error;
-    config.deleteBranchOnRemove = parsed.value;
-    return undefined;
-  }
-  if (key === 'agents') {
-    const parsed = parseAgents(value);
-    if ('error' in parsed) return parsed.error;
-    config.agents = parsed.value;
-    return undefined;
-  }
-  return `Unknown top-level key "${key}" (expected "default", "projects", "terminalLocation", "pollIntervalMs", "deleteBranchOnRemove" or "agents")`;
+  const setField = TOP_LEVEL_FIELDS[key];
+  return setField === undefined
+    ? `Unknown top-level key "${key}" (expected "default", "projects", "terminalLocation", "pollIntervalMs", "deleteBranchOnRemove" or "agents")`
+    : setField(config, value);
 }
 
 export function parseWorktreeConfig(text: string): WorktreeConfigParse {

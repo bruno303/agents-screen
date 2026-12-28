@@ -102,6 +102,7 @@ export function activate(context: vscode.ExtensionContext): TestApi | undefined 
   provider.bindBadge(view);
   const scheduler = new RefreshScheduler(service, view);
   const poller = new AgentPoller(service, terminals, settings);
+  poller.start();
 
   const refreshAll = async (): Promise<void> => {
     await scheduler.runNow();

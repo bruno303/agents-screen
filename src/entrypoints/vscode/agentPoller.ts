@@ -26,6 +26,10 @@ export class AgentPoller implements vscode.Disposable {
       settings.onDidChange(() => { this.reschedule(); }),
     ];
     this.request();
+  }
+
+  // Kept out of the constructor so no asynchronous work starts before construction finishes.
+  start(): void {
     void this.schedule();
   }
 

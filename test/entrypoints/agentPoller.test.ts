@@ -29,6 +29,7 @@ function setup(pollMs = 3000, terminalCount = 1) {
   const settings = new FakeSettings();
   settings.pollMs = pollMs;
   const poller = new AgentPoller(service, terminals, settings);
+  poller.start();
   return { poller, refreshAgents, terminals, settings };
 }
 
