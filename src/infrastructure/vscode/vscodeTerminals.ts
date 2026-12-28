@@ -51,6 +51,9 @@ export class VscodeTerminals implements TerminalOpener, TerminalGateway {
     } finally {
       terminal.show();
     }
+    // Only a fully successful open types into the shell: a rejected panel command above
+    // unwinds before this line, so no half-typed command is left in a failing terminal.
+    if (request.command !== undefined) terminal.sendText(request.command, true);
   }
 
   async list(): Promise<TerminalSnapshot[]> {

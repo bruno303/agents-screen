@@ -3,6 +3,7 @@ import * as vscode from 'vscode';
 import { SidebarService } from '../application/sidebarService';
 import { AddProject } from '../application/useCases/addProject';
 import { OpenWorktreeTerminal } from '../application/useCases/openWorktreeTerminal';
+import { StartAgent } from '../application/useCases/startAgent';
 import { InspectWorktree } from '../application/useCases/inspectWorktree';
 import { DetectAgentTerminals } from '../application/useCases/detectAgentTerminals';
 import { FindWorktreeTerminals } from '../application/useCases/findWorktreeTerminals';
@@ -136,10 +137,14 @@ export function activate(context: vscode.ExtensionContext): TestApi | undefined 
   const findTerminals = new FindWorktreeTerminals({ terminals, cwds: adapters.cwds, paths });
   const removeWorktree = new RemoveWorktree({ writer, git, deleteBranch, scripts, terminals });
 
+  const openTerminalUseCase = new OpenWorktreeTerminal({ terminals, settings, policy: terminalPolicy });
+
   const commands = registerCommands({
     addProject: new AddProject({ git, store, paths }),
     removeProject: new RemoveProject({ store }),
-    openTerminal: new OpenWorktreeTerminal({ terminals, settings, policy: terminalPolicy }),
+    openTerminal: openTerminalUseCase,
+    // Shares the openTerminal use case so start and open honor the same terminal policy.
+    startAgent: new StartAgent({ settings, openTerminal: openTerminalUseCase }),
     focusAgentTerminal: new FocusAgentTerminal({ terminals }),
     createWorktree,
     removeWorktree,

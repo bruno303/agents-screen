@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import { NotAGitRepositoryError } from '../../application/errors';
+import { NoLaunchCommandError, NotAGitRepositoryError } from '../../application/errors';
 import type { GitGateway, Logger, RepoRefs, ScriptConfigSource, Settings } from '../../application/ports';
 import type { AddProject } from '../../application/useCases/addProject';
 import { existingBranchOptions, type CreateWorktree, type CreateWorktreeRequest, type ExistingBranchOption } from '../../application/useCases/createWorktree';
@@ -11,8 +11,11 @@ import type { RemoveProject } from '../../application/useCases/removeProject';
 import type { DeleteBranch } from '../../application/useCases/deleteBranch';
 import type { RemoveWorktree } from '../../application/useCases/removeWorktree';
 import type { RunWorktreeScripts, ScriptsOutcome } from '../../application/useCases/runWorktreeScripts';
+import type { StartAgent } from '../../application/useCases/startAgent';
+import type { LaunchableAgent } from '../../domain/agents';
+import type { Project } from '../../domain/project';
 import { WORKTREE_CONFIG_TEMPLATE } from '../../domain/scriptConfig';
-import { worktreeLabel } from '../../domain/worktree';
+import { worktreeLabel, type Worktree } from '../../domain/worktree';
 import type { ProjectNode } from '../../domain/sidebarModel';
 import { removeWorktreeFlow, type RemovalUi } from './removalFlow';
 import type { TreeNode } from './treeNodes';
@@ -21,6 +24,7 @@ export interface CommandDeps {
   addProject: AddProject;
   removeProject: RemoveProject;
   openTerminal: OpenWorktreeTerminal;
+  startAgent: StartAgent;
   focusAgentTerminal: FocusAgentTerminal;
   createWorktree: CreateWorktree;
   removeWorktree: RemoveWorktree;
@@ -122,6 +126,29 @@ export function registerCommands(deps: CommandDeps): vscode.Disposable[] {
         void vscode.window.showErrorMessage(`Worktree Agents: ${errorText(e)}`);
       }
     };
+
+  // Shared by the command and the post-create notification so both start agents the same way.
+  const startAgentFlow = async (project: Project, worktree: Worktree): Promise<void> => {
+    const launchable = deps.startAgent.launchable();
+    if (launchable.length === 0) throw new NoLaunchCommandError();
+
+    // One agent starts directly; several ask, and the picked item carries its agent.
+    let agent: LaunchableAgent | undefined = launchable[0];
+    if (launchable.length > 1) {
+      const items = launchable.map((candidate) => ({
+        label: candidate.label,
+        description: candidate.launchCommand,
+        agent: candidate,
+      }));
+      agent = (await vscode.window.showQuickPick(items, {
+        title: 'Start Agent',
+        placeHolder: 'Choose an agent to start in this worktree',
+      }))?.agent;
+    }
+    // undefined means the user cancelled; cancel silently instead of guessing.
+    if (agent === undefined) return;
+    await deps.startAgent.execute({ project, worktree, agentId: agent.id });
+  };
 
   // Palette invocations carry no node; say so instead of failing silently.
   const withPath = (action: (path: string, node: TreeNode) => Promise<void> | void) =>
@@ -246,9 +273,12 @@ export function registerCommands(deps: CommandDeps): vscode.Disposable[] {
       await deps.refreshWorktrees();
       const createdNode = await deps.revealWorktree(created);
 
-      const action = await vscode.window.showInformationMessage(`Created worktree ${branch}.`, 'Open Terminal');
-      if (action === 'Open Terminal' && createdNode?.kind === 'worktree') {
+      const action = await vscode.window.showInformationMessage(`Created worktree ${branch}.`, 'Open Terminal', 'Start Agent');
+      if (createdNode?.kind !== 'worktree') return;
+      if (action === 'Open Terminal') {
         await deps.openTerminal.execute({ project: createdNode.project.project, worktree: createdNode.worktree.worktree });
+      } else if (action === 'Start Agent') {
+        await startAgentFlow(createdNode.project.project, createdNode.worktree.worktree);
       }
     })),
 
@@ -300,6 +330,21 @@ export function registerCommands(deps: CommandDeps): vscode.Disposable[] {
         await deps.openTerminal.execute({ project: node.project.project, worktree: primary });
       } else if (node?.kind === 'worktree') {
         await deps.openTerminal.execute({ project: node.project.project, worktree: node.worktree.worktree });
+      } else {
+        void vscode.window.showInformationMessage('Select a project or worktree in the Worktree Agents view.');
+      }
+    })),
+
+    vscode.commands.registerCommand('worktreeAgents.startAgent', guarded(async (node?: TreeNode) => {
+      if (node?.kind === 'project') {
+        const primary = node.project.worktrees[0]?.worktree;
+        if (!primary) {
+          void vscode.window.showInformationMessage('This project has no worktree to start an agent in.');
+          return;
+        }
+        await startAgentFlow(node.project.project, primary);
+      } else if (node?.kind === 'worktree') {
+        await startAgentFlow(node.project.project, node.worktree.worktree);
       } else {
         void vscode.window.showInformationMessage('Select a project or worktree in the Worktree Agents view.');
       }

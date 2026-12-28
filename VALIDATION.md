@@ -432,7 +432,7 @@ git -C <main> update-ref refs/remotes/origin/remote-demo "$(git -C <main> rev-pa
 - **Copy Path** on `feature/a` puts `<wt-a>` on the clipboard; on project `main` it puts `<main>`.
 - **Open in New Window** opens a new VS Code window with `wt-a` as the opened folder; closing it does not affect the validation window.
 - **Reveal in File Manager** opens the OS file manager on `<wt-a>` (on WSL/Windows via the `\\wsl.localhost\...` path, Explorer opens the parent folder `<fixture>` with `wt-a` selected; on Linux/macOS the file manager opens `<wt-a>` itself).
-- Worktree rows offer **Show Changes** and **Open Terminal Here** as inline buttons, and the context menu offers **Open in New Window**, **Create Worktree…**, **Copy Path**, **Reveal in File Manager** and (linked only) **Remove Worktree**. Project rows offer **Open in New Window**, **Copy Path** and **Reveal in File Manager**, plus **Remove Project** only when the project comes from the registry (never for a workspace folder).
+- Worktree rows offer **Show Changes**, **Open Terminal Here** and **Start Agent Here** as inline buttons, and the context menu offers **Open in New Window**, **Start Agent Here**, **Create Worktree…**, **Copy Path**, **Reveal in File Manager** and (linked only) **Remove Worktree**. Project rows offer **Open Terminal Here**, **Start Agent Here** and **Create Worktree…** as inline buttons, and the context menu offers **Open in New Window**, **Start Agent Here**, **Copy Path** and **Reveal in File Manager**, plus **Remove Project** only when the project comes from the registry (never for a workspace folder).
 
 **Cleanup**: close the auxiliary window(s).
 
@@ -465,3 +465,52 @@ mkdir -p /tmp/worktree-agents-not-git
 - Adding `/tmp/worktree-agents-not-git` shows a warning `/tmp/worktree-agents-not-git is not a git repository` and adds nothing.
 
 **Cleanup**: remove any remaining added project; `rm -rf <fixture>/second /tmp/worktree-agents-not-git` (or fresh fixture).
+
+## V15 — Start Agent Here
+
+**Setup (WSL)**
+
+```bash
+mkdir -p <fixture>/fakebin
+ln -sf "$(command -v node)" <fixture>/fakebin/claude
+ln -sf "$(command -v node)" <fixture>/fakebin/opencode
+printf 'setInterval(() => {}, 1000);\n' > <fixture>/hold.js
+```
+
+Before the first action, record the current user value of `worktreeAgents.agents` and `worktreeAgents.terminalLocation` (on a clean profile `worktreeAgents.agents` is unset and the built-in defaults apply; `terminalLocation` is `panel`). Set the user setting to a single launchable agent (edit `settings.json`):
+
+```json
+"worktreeAgents.agents": [
+  {
+    "id": "claude",
+    "label": "Claude Code",
+    "processNames": ["claude"],
+    "ignoreSubcommands": [],
+    "argsPatterns": [],
+    "launchCommand": "<fixture>/fakebin/claude <fixture>/hold.js"
+  }
+]
+```
+
+**Actions**
+
+1. Click the play button (**Start Agent Here**) on the `feature/a` row. Wait two polls and `Snapshot` the view and the terminal.
+2. Press `ctrl+c` in that terminal; wait one poll.
+3. Add a second launchable agent to the setting (keep `claude`, add `"opencode"` with `"launchCommand": "<fixture>/fakebin/opencode <fixture>/hold.js"`). Click **Start Agent Here** on the project `main` row; inspect the QuickPick; choose **OpenCode**. Wait two polls and inspect the terminal and the view.
+4. Click **Start Agent Here** on the project `main` row again; this time press `Escape` in the QuickPick; wait one poll.
+5. Replace the setting with entries that have no `launchCommand` (for example `[ { "id": "claude", "label": "Claude Code", "processNames": ["claude"], "ignoreSubcommands": [], "argsPatterns": [] } ]`); click **Start Agent Here** on the `feature/a` row.
+6. Restore the setting to the single launchable Claude Code definition from Setup. Stop any running fake agent (`ctrl+c`), then create a worktree `validation/agent` via `+` → **New branch** → base `main`; in the completion notification click **Start Agent**. Wait two polls and inspect the terminal and the view.
+7. Set `worktreeAgents.terminalLocation` to `editor`; click **Start Agent Here** on the `feature/a` row.
+
+**Expected**
+
+- With one launchable agent no QuickPick appears: a terminal named `main · feature/a` opens in the bottom panel (default `terminalLocation = panel`) with its cwd at `<wt-a>`, and the launch command runs in it automatically.
+- After two polls the plain terminal row under `feature/a` becomes an agent row labeled **Claude Code** with the Claude Code logo, `feature/a` description includes `1 agent`, and the Activity Bar badge shows `1`.
+- After `ctrl+c` the row returns to a plain terminal `main · feature/a` and the badge and `1 agent` disappear.
+- With two launchable agents a QuickPick titled `Start Agent` (placeholder `Choose an agent to start in this worktree`) lists `Claude Code` and `OpenCode`, each showing its `launchCommand` as the description. Choosing **OpenCode** opens a terminal named `main · main` in the primary worktree that runs the fake `opencode`; after two polls an **OpenCode** agent row appears under the primary `main` worktree and the badge counts it.
+- Pressing `Escape` cancels silently: no new terminal opens and no error is shown.
+- With no `launchCommand` configured, a notification reads `Worktree Agents: No launch command is configured. Set "launchCommand" on an agent in worktreeAgents.agents.` and no terminal opens.
+- The notification `Created worktree validation/agent.` offers **Open Terminal** and **Start Agent**; clicking **Start Agent** opens a terminal named `main · validation/agent` in the new worktree, runs the launch command there, and after two polls a **Claude Code** agent row appears under `validation/agent`.
+- With `terminalLocation = editor`, **Start Agent Here** opens the terminal as an editor tab in the editor area (not in the bottom panel) and the agent row still appears under `feature/a`.
+
+**Cleanup**: stop the running fake agents (`ctrl+c`) and close every terminal opened by this flow; right-click `validation/agent` → **Remove Worktree** → **Remove**, then `git -C <main> branch -D validation/agent` and click **Refresh**; restore the previous `worktreeAgents.agents` user value (remove it on a clean profile) and set `worktreeAgents.terminalLocation` back to `panel`.

@@ -23,3 +23,5 @@ scripts/**
 sonar-project.properties
 coverage/**
 .scannerwork/**
+
+docs/**

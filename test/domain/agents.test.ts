@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_AGENTS, parseAgentDefinitions } from '../../src/domain/agents';
+import { DEFAULT_AGENTS, launchableAgents, parseAgentDefinitions } from '../../src/domain/agents';
 
 const ok = { id: 'x', label: 'X', processNames: ['x'] };
 
@@ -34,5 +34,50 @@ describe('parseAgentDefinitions', () => {
     const r = parseAgentDefinitions([{ id: 'a' }]);
     expect(r.agents).toEqual(DEFAULT_AGENTS);
     expect(r.errors).toHaveLength(1);
+  });
+});
+
+describe('launchCommand', () => {
+  it('is on the defaults', () => {
+    expect(DEFAULT_AGENTS.map((a) => a.launchCommand)).toEqual(['claude', 'opencode']);
+  });
+
+  it('is trimmed when valid', () => {
+    const r = parseAgentDefinitions([{ ...ok, launchCommand: '  claude --resume ' }]);
+    expect(r.errors).toEqual([]);
+    expect(r.agents).toEqual([{ ...ok, ignoreSubcommands: [], argsPatterns: [], launchCommand: 'claude --resume' }]);
+  });
+
+  it('is omitted when absent', () => {
+    const r = parseAgentDefinitions([ok]);
+    expect(r.errors).toEqual([]);
+    expect(r.agents.map((a) => 'launchCommand' in a)).toEqual([false]);
+  });
+
+  it('keeps the agent and reports an error when blank', () => {
+    const r = parseAgentDefinitions([{ ...ok, id: 'a', launchCommand: '   ' }]);
+    expect(r.agents.map((a) => a.id)).toEqual(['a']);
+    expect(r.agents.map((a) => 'launchCommand' in a)).toEqual([false]);
+    expect(r.errors).toEqual(['agents[0]: "launchCommand" must be a non-empty string.']);
+  });
+
+  it('keeps the agent and reports an error when not a string', () => {
+    const r = parseAgentDefinitions([{ ...ok, id: 'a', launchCommand: 42 }]);
+    expect(r.agents.map((a) => a.id)).toEqual(['a']);
+    expect(r.agents.map((a) => 'launchCommand' in a)).toEqual([false]);
+    expect(r.errors).toEqual(['agents[0]: "launchCommand" must be a non-empty string.']);
+  });
+});
+
+describe('launchableAgents', () => {
+  it('returns only agents with a launchCommand, in order', () => {
+    const agents = [
+      { ...ok, id: 'a', ignoreSubcommands: [], argsPatterns: [] },
+      { ...ok, id: 'b', ignoreSubcommands: [], argsPatterns: [], launchCommand: 'claude' },
+      { ...ok, id: 'c', ignoreSubcommands: [], argsPatterns: [], launchCommand: '' },
+      { ...ok, id: 'd', ignoreSubcommands: [], argsPatterns: [], launchCommand: 'opencode' },
+    ];
+    expect(launchableAgents(agents).map((a) => a.id)).toEqual(['b', 'd']);
+    expect(launchableAgents(agents).map((a) => a.launchCommand)).toEqual(['claude', 'opencode']);
   });
 });

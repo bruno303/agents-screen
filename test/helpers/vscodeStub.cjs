@@ -338,7 +338,7 @@ module.exports = {
       return undefined;
     },
     // Tests script the answers in state.inputs; undefined means the user cancelled.
-    // Quick picks are matched by title: mode pick, existing-branch pick, then base ref.
+    // Quick picks are matched by title: mode pick, existing-branch pick, agent pick, then base ref.
     showInputBox: async () => state.inputs.branch,
     showQuickPick: async (items, options) => {
       let wanted;
@@ -348,6 +348,9 @@ module.exports = {
           break;
         case 'Check out an existing branch':
           wanted = state.inputs.existingBranch;
+          break;
+        case 'Start Agent':
+          wanted = state.inputs.agent;
           break;
         default:
           wanted = state.inputs.base;
@@ -376,9 +379,14 @@ module.exports = {
           return state.terminalProcessId;
         },
         showCalls: [],
+        sendTextCalls: [],
         show(preserveFocus) {
           terminal.showCalls.push(preserveFocus);
           state.actions.push(`show:${terminal.name}`);
+        },
+        sendText(text, shouldExecute) {
+          terminal.sendTextCalls.push({ text, execute: shouldExecute });
+          state.actions.push(`sendText:${text}`);
         },
         dispose() {},
       };

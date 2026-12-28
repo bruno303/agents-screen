@@ -4,12 +4,14 @@ export interface AgentDefinition {
   processNames: string[];
   ignoreSubcommands: string[];
   argsPatterns: string[];
+  // Command typed into a new terminal to start the agent; absent means detection-only.
+  launchCommand?: string;
 }
 
 export const DEFAULT_AGENTS: readonly AgentDefinition[] = [
-  { id: 'claude', label: 'Claude Code', processNames: ['claude'], ignoreSubcommands: [], argsPatterns: [] },
+  { id: 'claude', label: 'Claude Code', processNames: ['claude'], ignoreSubcommands: [], argsPatterns: [], launchCommand: 'claude' },
   // `serve` and `web` run a headless server, not an agent in the terminal.
-  { id: 'opencode', label: 'OpenCode', processNames: ['opencode'], ignoreSubcommands: ['serve', 'web'], argsPatterns: [] },
+  { id: 'opencode', label: 'OpenCode', processNames: ['opencode'], ignoreSubcommands: ['serve', 'web'], argsPatterns: [], launchCommand: 'opencode' },
 ];
 
 function defaults(): AgentDefinition[] {
@@ -80,12 +82,34 @@ export function parseAgentDefinitions(value: unknown): { agents: AgentDefinition
         return;
       }
     }
+    // A bad launchCommand keeps the agent detectable; it just cannot be launched.
+    let launchCommand: string | undefined;
+    if (raw.launchCommand !== undefined) {
+      if (isNonEmptyString(raw.launchCommand)) launchCommand = raw.launchCommand.trim();
+      else errors.push(`${where}: "launchCommand" must be a non-empty string.`);
+    }
     ids.add(raw.id);
-    agents.push({ id: raw.id, label: raw.label, processNames, ignoreSubcommands, argsPatterns });
+    agents.push({
+      id: raw.id,
+      label: raw.label,
+      processNames,
+      ignoreSubcommands,
+      argsPatterns,
+      ...(launchCommand === undefined ? {} : { launchCommand }),
+    });
   });
 
   if (agents.length === 0) {
     return { agents: defaults(), errors };
   }
   return { agents, errors };
+}
+
+export type LaunchableAgent = AgentDefinition & { launchCommand: string };
+
+export function launchableAgents(agents: readonly AgentDefinition[]): LaunchableAgent[] {
+  // Parsed agents are already trimmed; re-trim so hand-built definitions cannot leak whitespace.
+  const isLaunchable = (a: AgentDefinition): a is LaunchableAgent =>
+    typeof a.launchCommand === 'string' && a.launchCommand.trim() !== '';
+  return agents.filter(isLaunchable).map((a) => ({ ...a, launchCommand: a.launchCommand.trim() }));
 }

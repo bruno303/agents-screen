@@ -7,6 +7,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- **Start Agent Here** (the play button on project and worktree rows): opens a terminal in that worktree — a project row targets its primary one — and runs the agent's `launchCommand` there. With more than one launchable agent a QuickPick titled `Start Agent` asks which one; with none configured a clear error is shown. The optional `launchCommand` on `worktreeAgents.agents` entries defaults to `claude` and `opencode` for the built-in definitions; entries without it stay detection-only. Creating a worktree now also offers **Start Agent** next to **Open Terminal** in the notification.
 - Terminals open in a listed worktree that run no agent are listed under that worktree with a terminal icon. Clicking one focuses it. They do not count in the Activity Bar badge.
 - Creating a worktree from an existing branch: choose **Existing branch** to pick a free local branch or a remote branch (which creates a local tracking branch). Branches checked out in another worktree are not offered and are rejected with a clear error.
 - Removing a worktree closes the terminals linked to it before deletion. This is controlled by `closeTerminalsOnRemove` in `scripts.json` `default` and per-project entries (default `true`).

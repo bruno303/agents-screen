@@ -63,7 +63,8 @@ export interface Settings extends ChangeSource {
   pollIntervalMs(): number;
   deleteBranchOnRemove(): DeleteBranchPolicy;
 }
-export interface TerminalOpener { open(request: { name: string; cwd: string; location: TerminalLocation; maximizePanel: boolean }): Promise<void> }
+// `command` is typed and executed in the new terminal after it opens.
+export interface TerminalOpener { open(request: { name: string; cwd: string; location: TerminalLocation; maximizePanel: boolean; command?: string }): Promise<void> }
 export interface TerminalSnapshot { id: string; name: string; shellPid?: number; shellIntegrationCwd?: string; creationCwd?: string }
 export interface TerminalGateway extends ChangeSource {
   list(): Promise<TerminalSnapshot[]>;

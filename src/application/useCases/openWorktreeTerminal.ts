@@ -7,7 +7,7 @@ import type { TerminalPolicy } from './terminalPolicy';
 export class OpenWorktreeTerminal {
   constructor(private readonly deps: { terminals: TerminalOpener; settings: Settings; policy: Pick<TerminalPolicy, 'maximizePanelOnOpen'> }) {}
 
-  async execute({ project, worktree }: { project: Project; worktree: Worktree }): Promise<void> {
+  async execute({ project, worktree, command }: { project: Project; worktree: Worktree; command?: string }): Promise<void> {
     // A prunable worktree's directory is gone; a terminal there would fail confusingly.
     if (worktree.prunable) throw new PrunableWorktreeError(worktree.path);
     const location = this.deps.settings.terminalLocation();
@@ -18,6 +18,7 @@ export class OpenWorktreeTerminal {
       cwd: worktree.path,
       location,
       maximizePanel,
+      ...(command === undefined ? {} : { command }),
     });
   }
 }

@@ -31,7 +31,9 @@ export interface StubTerminal {
   processId?: Promise<number | undefined>;
   exitStatus?: unknown;
   showCalls?: unknown[];
+  sendTextCalls?: unknown[];
   show?(preserveFocus?: boolean): void;
+  sendText?(text: string, shouldExecute?: boolean): void;
   dispose?(): void;
   [key: string]: unknown;
 }
@@ -41,6 +43,7 @@ interface StubInputs extends Record<string, unknown> {
   base?: string;
   mode?: string;
   existingBranch?: string;
+  agent?: string;
   confirm?: string;
   infoAction?: string;
   warningAction?: string;

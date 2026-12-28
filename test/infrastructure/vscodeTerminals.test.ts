@@ -105,3 +105,50 @@ describe('VscodeTerminals.open', () => {
     ]);
   });
 });
+
+describe('VscodeTerminals.open with a command', () => {
+  it('sends the command for execution after showing the terminal', async () => {
+    const stub = vscodeStub();
+    await new VscodeTerminals().open({ name: 'agent', cwd: '/a', location: 'panel', maximizePanel: false, command: 'claude' });
+
+    expect(stub.actions).toEqual(['show:agent', 'sendText:claude']);
+    expect(stub.createdTerminals[0]?.sendTextCalls).toEqual([{ text: 'claude', execute: true }]);
+  });
+
+  it('sends the command after the full maximize sequence', async () => {
+    const stub = vscodeStub();
+    await new VscodeTerminals().open({ name: 'max', cwd: '/m', location: 'panel', maximizePanel: true, command: 'opencode' });
+
+    expect(stub.actions).toEqual([
+      'command:workbench.action.closePanel',
+      'command:workbench.action.toggleMaximizedPanel',
+      'show:max',
+      'sendText:opencode',
+    ]);
+  });
+
+  it('does not send anything when no command is given', async () => {
+    const stub = vscodeStub();
+    await new VscodeTerminals().open({ name: 'plain', cwd: '/p', location: 'panel', maximizePanel: false });
+
+    expect(stub.actions).toEqual(['show:plain']);
+    expect(stub.createdTerminals[0]?.sendTextCalls).toEqual([]);
+  });
+
+  it('does not send the command when a panel command rejects the open', async () => {
+    const stub = vscodeStub();
+    const terminals = new VscodeTerminals();
+    stub.commandHook = (command) =>
+      command === 'workbench.action.toggleMaximizedPanel' ? Promise.reject(new Error('boom')) : undefined;
+
+    await expect(terminals.open({ name: 'bad', cwd: '/bad', location: 'panel', maximizePanel: true, command: 'claude' }))
+      .rejects.toThrow('boom');
+
+    expect(stub.actions).toEqual([
+      'command:workbench.action.closePanel',
+      'command:workbench.action.toggleMaximizedPanel',
+      'show:bad',
+    ]);
+    expect(stub.createdTerminals[0]?.sendTextCalls).toEqual([]);
+  });
+});

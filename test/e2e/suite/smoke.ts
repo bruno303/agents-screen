@@ -237,6 +237,47 @@ export const tests: E2eTest[] = [
     },
   },
   {
+    // One launchable agent means no QuickPick: the command starts the single agent directly.
+    // The launch command runs in a fresh terminal in the worktree, so the detector must list it.
+    name: 'Start Agent Here opens a worktree terminal and runs the configured launch command',
+    fn: async () => {
+      const testApi = await activate();
+      const config = vscode.workspace.getConfiguration('worktreeAgents');
+      const previous = config.inspect('agents')?.globalValue;
+      const launchCommand = `"${join(env('WA_E2E_FAKEBIN'), 'claude')}" "${env('WA_E2E_HOLD')}"`;
+      await config.update('agents', [
+        { id: 'claude', label: 'Claude Code', processNames: ['claude'], ignoreSubcommands: [], argsPatterns: [], launchCommand },
+      ], vscode.ConfigurationTarget.Global);
+      const worktree = featureWorktree(testApi).worktree;
+      const node = testApi.worktreeNode(worktree.path);
+      assert.ok(node, 'no tree node for wt-feature');
+      await testApi.refreshAgents();
+      const known = new Set(featureWorktree(testApi).agents.map((a) => a.terminalId));
+      const before = new Set(vscode.window.terminals);
+      let started: vscode.Terminal | undefined;
+      try {
+        await vscode.commands.executeCommand('worktreeAgents.startAgent', node);
+        started = await waitFor('the terminal opened by Start Agent Here', () =>
+          Promise.resolve(vscode.window.terminals.find((t) => !before.has(t))));
+        const cwd = (started.creationOptions as vscode.TerminalOptions).cwd;
+        const cwdPath = typeof cwd === 'string' ? cwd : cwd?.fsPath;
+        assert.equal(cwdPath && realpathSync(cwdPath), worktree.realPath);
+
+        const agent = await waitFor('the Claude Code agent started by Start Agent Here', async () => {
+          await testApi.refreshAgents();
+          return featureWorktree(testApi).agents.find((a) => a.agentLabel === 'Claude Code' && !known.has(a.terminalId));
+        });
+        assert.ok(claudeAgent(testApi, agent.terminalId), 'the agent row is not listed under wt-feature');
+      } finally {
+        // Stop the fake agent before disposing so no hold process outlives the terminal.
+        started?.sendText('\u0003', false);
+        await sleep(500);
+        if (started && vscode.window.terminals.includes(started)) started.dispose();
+        await config.update('agents', previous, vscode.ConfigurationTarget.Global);
+      }
+    },
+  },
+  {
     name: 'a terminal without an agent is listed as generic, focusable, and moves to agents while claude runs in it',
     fn: async () => {
       const testApi = await activate();

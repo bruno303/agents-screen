@@ -93,6 +93,35 @@ describe('VscodeSettings', () => {
       setSetting(AGENTS_SETTING, 'not-an-array');
       expect(new VscodeSettings().agents()).toEqual(DEFAULT_AGENTS);
     });
+
+    it('parses a trimmed launchCommand and trims it', () => {
+      const custom = [
+        { id: 'codex', label: 'Codex', processNames: ['codex'], ignoreSubcommands: [], argsPatterns: [], launchCommand: ' codex exec ' },
+      ];
+      setSetting(AGENTS_SETTING, custom);
+
+      expect(new VscodeSettings().agents()).toEqual([
+        { id: 'codex', label: 'Codex', processNames: ['codex'], ignoreSubcommands: [], argsPatterns: [], launchCommand: 'codex exec' },
+      ]);
+    });
+
+    it('keeps an agent with an invalid launchCommand detection-only and warns once', () => {
+      const custom = [
+        { id: 'claude', label: 'Claude Code', processNames: ['claude'], ignoreSubcommands: [], argsPatterns: [], launchCommand: 'claude' },
+        { id: 'broken', label: 'Broken', processNames: ['broken'], ignoreSubcommands: [], argsPatterns: [], launchCommand: '   ' },
+      ];
+      setSetting(AGENTS_SETTING, custom);
+      const logger = new MemoryLogger();
+      const settings = new VscodeSettings(logger);
+
+      const agents = settings.agents();
+      expect(agents).toEqual([
+        { id: 'claude', label: 'Claude Code', processNames: ['claude'], ignoreSubcommands: [], argsPatterns: [], launchCommand: 'claude' },
+        { id: 'broken', label: 'Broken', processNames: ['broken'], ignoreSubcommands: [], argsPatterns: [] },
+      ]);
+      expect(settings.agents()).toEqual(agents);
+      expect(logger.warns).toEqual(['agents[1]: "launchCommand" must be a non-empty string.']);
+    });
   });
 
   describe('onDidChange', () => {

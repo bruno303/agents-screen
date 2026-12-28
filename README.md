@@ -10,6 +10,7 @@ A VS Code extension (Linux and macOS) that approximates Orca's sidebar: several 
 - Projects come from your own list (`Add Project...`) plus the folders of the open workspace.
 - Every terminal whose directory is inside a listed project's worktree appears under that worktree. Terminals running `claude` or `opencode` show as agents; the others have a terminal icon. Clicking one focuses it. The Activity Bar badge counts agents only. Terminals outside every worktree are not shown.
 - **Create** a worktree from the `+` button on a project: choose **New branch** (branch name, then base ref) or **Existing branch** (a free local branch or a remote branch; branches already checked out in a worktree and remote branches that already have a local branch are not offered, and a remote branch creates a local tracking branch). **Remove** linked worktrees from their context menu. Both go through the built-in Git extension, so `git.worktreeIncludeFiles`, `git.worktreeSymlinkFolders` and `runOn: worktreeCreated` tasks apply; the Git extension must be enabled. Removing a worktree with uncommitted changes (untracked files included) asks first, before any teardown runs, and only then forces the removal. Removing a linked worktree closes the terminals linked to it before deletion, controlled by `closeTerminalsOnRemove` in `scripts.json`. The remove prompt can also delete the worktree's local branch (see `worktreeAgents.deleteBranchOnRemove`): git's safe `branch -d` runs first, a branch with unmerged commits is deleted only after a second confirmation (a squash-merged branch looks unmerged to git), and the default branch (`origin/HEAD`, `main`, `master`, `trunk` or `init.defaultBranch`) is always kept.
+- **Start Agent Here** (the play button on a project or worktree row) opens a terminal in that worktree — a project row targets its primary worktree — and runs the agent's `launchCommand` in it (see [Agent detection](#agent-detection)). With a single launchable agent it starts directly; with more than one a QuickPick titled `Start Agent` asks which one. The terminal follows `worktreeAgents.terminalLocation` and the `maximizePanelOnOpen` policy like **Open Terminal Here**. After creating a worktree the notification also offers **Start Agent**. When no agent has a `launchCommand`, the command reports `No launch command is configured. Set "launchCommand" on an agent in worktreeAgents.agents.` and opens no terminal. The agent shows up through the regular detection.
 - Agent rows carry the agent's logo (Claude Code, OpenCode). Project, worktree and agent icons are colored from the theme. The label turns **green with a `●` badge while the agent is working** and gray while it is idle.
 - **Show Changes** (the diff button on a worktree row) opens a panel beside the editor with the files that worktree changed: status, `+added −removed` per file and in total. Click a file to diff it against HEAD. The panel follows the selected worktree.
 - **Setup and teardown scripts** per project (see below).
@@ -24,7 +25,7 @@ A VS Code extension (Linux and macOS) that approximates Orca's sidebar: several 
 ## Usage
 
 1. Open the Worktree Agents view and choose **Add Project...** (or the `+` button); pick one or more git repositories.
-2. Expand a project to see its worktrees. Use the terminal button on a project or worktree to **Open Terminal Here**; `worktreeAgents.terminalLocation` chooses the panel or an editor tab.
+2. Expand a project to see its worktrees. Use the terminal button on a project or worktree to **Open Terminal Here**; `worktreeAgents.terminalLocation` chooses the panel or an editor tab. The play button on the same rows is **Start Agent Here**: it opens such a terminal and starts the agent's `launchCommand` in it.
 3. Right-click a project to remove it. Projects that come from the workspace folders are removed by closing the folder.
 
 ## Trying it by hand
@@ -70,6 +71,19 @@ Add a launcher that hides the real binary, for example a Node wrapper, in `setti
 ]
 ```
 
+### Starting an agent
+
+The optional `launchCommand` on an agent definition is what **Start Agent Here** runs in the worktree's terminal. The built-in definitions default to `claude` and `opencode`; a custom entry without a `launchCommand` (or with a blank one) is still used for detection but is never offered to start, and the command reports that no launch command is configured. The value is passed to the terminal's shell untouched, so it may carry arguments or a wrapper:
+
+```json
+"worktreeAgents.agents": [
+  { "id": "claude", "label": "Claude Code", "processNames": ["claude"], "ignoreSubcommands": [], "argsPatterns": [], "launchCommand": "claude --continue" },
+  { "id": "opencode", "label": "OpenCode", "processNames": ["opencode"], "ignoreSubcommands": ["serve", "web"], "argsPatterns": [], "launchCommand": "\"$HOME/bin/my-opencode\"" }
+]
+```
+
+There is no PATH pre-check: a command the shell cannot resolve only surfaces as the terminal's `command not found`. A value that is not a non-empty string logs a configuration warning (once) and keeps the agent detection-only.
+
 Limits: agents inside tmux, screen, ssh or docker are not descendants of the terminal's shell and are not detected; terminals belong to one VS Code window, so other windows are not aggregated.
 
 Run **Worktree Agents: Show Diagnostics** to print the platform, the process adapters, the git version, the effective agent definitions and the last detection (per terminal: shell pid, matches with redacted command lines, resolved directory) to the output channel. Use it to find out why a terminal is not detected.
@@ -87,7 +101,7 @@ Counts come from `git diff HEAD --numstat`, so staged and unstaged changes are m
 | Setting | Default | Description |
 |---|---|---|
 | `worktreeAgents.terminalLocation` | `panel` | Where terminals opened from the view are created (`panel` or `editor`). |
-| `worktreeAgents.agents` | Claude Code, OpenCode | Agent definitions: `id`, `label`, `processNames`, `ignoreSubcommands`, `argsPatterns`. |
+| `worktreeAgents.agents` | Claude Code, OpenCode | Agent definitions: `id`, `label`, `processNames`, `ignoreSubcommands`, `argsPatterns`, plus the optional `launchCommand` **Start Agent Here** runs. |
 | `worktreeAgents.pollIntervalMs` | `3000` | How often terminals are inspected for agents (minimum 1000). |
 | `worktreeAgents.deleteBranchOnRemove` | `ask` | `ask` adds a **Remove + Delete Branch** button to the prompt, `always` deletes the branch after every removal, `never` keeps it. |
 
