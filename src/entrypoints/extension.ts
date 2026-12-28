@@ -1,5 +1,6 @@
 import { homedir } from 'node:os';
 import * as vscode from 'vscode';
+import { ConfigFileSettings } from '../application/configFileSettings';
 import { SidebarService } from '../application/sidebarService';
 import { AddProject } from '../application/useCases/addProject';
 import { OpenWorktreeTerminal } from '../application/useCases/openWorktreeTerminal';
@@ -79,14 +80,22 @@ export function activate(context: vscode.ExtensionContext): TestApi | undefined 
   const store = new GlobalStateProjectStore(context.globalState);
   const paths = new NodePathResolver();
   const git = new GitCliGateway(vscodeGitPath);
-  const settings = new VscodeSettings(logger);
+  const home = homedir();
+  const scriptConfig = new FileScriptConfigSource(scriptConfigPath(process.env, home));
+  const settings = new ConfigFileSettings({
+    file: scriptConfig,
+    paths,
+    home,
+    fallback: new VscodeSettings(logger),
+    logger,
+  });
 
   const terminals = new VscodeTerminals();
   const adapters = createProcessAdapters(process.platform);
   const detect = new DetectAgentTerminals({ terminals, processes: adapters.snapshot, cwds: adapters.cwds, cpu: adapters.cpu, paths, settings, logger });
 
   const service = new SidebarService({ store, workspace: new WorkspaceFolders(), git, paths, logger, detect });
-  const provider = new ProjectsTreeProvider(service, homedir(), vscode.Uri.joinPath(context.extensionUri, 'media'));
+  const provider = new ProjectsTreeProvider(service, home, vscode.Uri.joinPath(context.extensionUri, 'media'));
   const decorations = new AgentActivityDecorations();
   const decorationsSubscription = service.onDidChange(() => { decorations.refresh(); });
   const view = vscode.window.createTreeView(VIEW_ID, { treeDataProvider: provider, showCollapseAll: true });
@@ -110,7 +119,7 @@ export function activate(context: vscode.ExtensionContext): TestApi | undefined 
       `Platform: ${process.platform}`,
       `Process adapters: ${adapters.supported ? (process.platform === 'linux' ? 'ps + /proc' : 'ps + lsof') : 'none (unsupported)'}`,
       `Git: ${gitVersion}`,
-      `Agent definitions: ${JSON.stringify(settings.agents())}`,
+      `Agent definitions: ${JSON.stringify(await settings.agents())}`,
       formatDetectionTrace(service.lastTrace()),
     ].join('\n');
   };
@@ -129,11 +138,10 @@ export function activate(context: vscode.ExtensionContext): TestApi | undefined 
   );
   const createWorktree = new CreateWorktree({ git, writer });
   const deleteBranch = new DeleteBranch({ git });
-  const scriptConfig = new FileScriptConfigSource(scriptConfigPath(process.env, homedir()));
   const scriptRunner = new TaskScriptRunner();
-  const scripts = new RunWorktreeScripts({ config: scriptConfig, runner: scriptRunner, paths, home: homedir(), logger });
-  const removalPolicy = new RemovalPolicy({ config: scriptConfig, paths, home: homedir() });
-  const terminalPolicy = new TerminalPolicy({ config: scriptConfig, paths, home: homedir() });
+  const scripts = new RunWorktreeScripts({ config: scriptConfig, runner: scriptRunner, paths, home, logger });
+  const removalPolicy = new RemovalPolicy({ config: scriptConfig, paths, home });
+  const terminalPolicy = new TerminalPolicy({ config: scriptConfig, paths, home });
   const findTerminals = new FindWorktreeTerminals({ terminals, cwds: adapters.cwds, paths });
   const removeWorktree = new RemoveWorktree({ writer, git, deleteBranch, scripts, terminals });
 

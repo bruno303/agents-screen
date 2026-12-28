@@ -263,7 +263,7 @@ git -C <main> update-ref refs/remotes/origin/remote-demo "$(git -C <main> rev-pa
 
 ## V08 — Terminal location and maximizePanelOnOpen
 
-**Setup**: fresh fixture; remove `scripts.json` so defaults apply; close extra terminals.
+**Setup**: fresh fixture; remove `scripts.json` so the VS Code settings fallback and built-in defaults apply; close extra terminals.
 
 **Actions**
 
@@ -395,7 +395,7 @@ git -C <main> update-ref refs/remotes/origin/remote-demo "$(git -C <main> rev-pa
 
 ## V12 — Branch deletion on remove
 
-**Setup**: fresh fixture; `scripts.json` removed; `worktreeAgents.deleteBranchOnRemove` at default `ask`. Create via the view `validation/merged` (New branch from `main`, no commits) and `validation/unmerged` (New branch from `main`). In `validation/unmerged`, add a file and commit:
+**Setup**: fresh fixture; `scripts.json` removed (so VS Code settings are the fallback); `worktreeAgents.deleteBranchOnRemove` at default `ask`. Create via the view `validation/merged` (New branch from `main`, no commits) and `validation/unmerged` (New branch from `main`). In `validation/unmerged`, add a file and commit:
 `printf 'x\n' > <unmerged-path>/x.txt && git -C <unmerged-path> add x.txt && git -C <unmerged-path> -c user.name=Demo -c user.email=demo@example.com commit -qm work`.
 
 **Actions**
@@ -477,7 +477,7 @@ ln -sf "$(command -v node)" <fixture>/fakebin/opencode
 printf 'setInterval(() => {}, 1000);\n' > <fixture>/hold.js
 ```
 
-Before the first action, record the current user value of `worktreeAgents.agents` and `worktreeAgents.terminalLocation` (on a clean profile `worktreeAgents.agents` is unset and the built-in defaults apply; `terminalLocation` is `panel`). Set the user setting to a single launchable agent (edit `settings.json`):
+Before the first action, make sure `scripts.json` is removed so the VS Code settings fallback is active, and record the current user value of `worktreeAgents.agents` and `worktreeAgents.terminalLocation` (on a clean profile `worktreeAgents.agents` is unset and the built-in defaults apply; `terminalLocation` is `panel`). Set the user setting to a single launchable agent (edit `settings.json`):
 
 ```json
 "worktreeAgents.agents": [
@@ -515,3 +515,47 @@ Before the first action, record the current user value of `worktreeAgents.agents
 - With `terminalLocation = editor`, **Start Agent Here** opens the terminal as an editor tab in the editor area (not in the bottom panel) and the agent row still appears under `feature/a`.
 
 **Cleanup**: stop the running fake agents (`ctrl+c`) and close every terminal opened by this flow; right-click `validation/agent` → **Remove Worktree** → **Remove**, then `git -C <main> branch -D validation/agent` and click **Refresh**; restore the previous `worktreeAgents.agents` user value (remove it on a clean profile) and set `worktreeAgents.terminalLocation` back to `panel`.
+
+## V16 — Configuration file overrides VS Code settings
+
+**Setup (WSL)**
+
+```bash
+mkdir -p <fixture>/fakebin
+ln -sf "$(command -v node)" <fixture>/fakebin/claude
+printf 'setInterval(() => {}, 1000);\n' > <fixture>/hold.js
+rm -f <fixture>/launched
+```
+
+Record the previous user values of `worktreeAgents.agents`, `worktreeAgents.terminalLocation` and `worktreeAgents.deleteBranchOnRemove`. Set the VS Code user settings to conflicting values — `worktreeAgents.agents` with a single `Fallback` agent whose `launchCommand` is `echo fallback`, `worktreeAgents.terminalLocation` = `panel`, `worktreeAgents.deleteBranchOnRemove` = `always` — and write this `scripts.json` (replace `<fixture>`):
+
+```json
+{
+  "terminalLocation": "editor",
+  "pollIntervalMs": 2000,
+  "deleteBranchOnRemove": "never",
+  "agents": [
+    { "id": "claude", "label": "Claude Code", "processNames": ["claude"], "ignoreSubcommands": [], "argsPatterns": [], "launchCommand": "<fixture>/fakebin/claude <fixture>/hold.js" }
+  ],
+  "default": { "launchCommands": { "claude": "<fixture>/fakebin/claude <fixture>/hold.js" } },
+  "projects": {
+    "<main>": { "launchCommands": { "claude": "printf project > <fixture>/launched && <fixture>/fakebin/claude <fixture>/hold.js" } }
+  }
+}
+```
+
+**Actions**
+
+1. Click **Start Agent Here** on the project `main` row (no QuickPick should appear; there is only one agent from `scripts.json`). Wait two polls, then inspect the terminal, the view and `<fixture>/launched`.
+2. Press `ctrl+c` in that terminal and close it. Create a worktree `validation/never` from `main`, then right-click it → **Remove Worktree** and inspect the modal; confirm. Then check the branch `validation/never`.
+3. Delete the `scripts.json` file. Click **Start Agent Here** on the `feature/a` row with the conflicting VS Code settings still in place; inspect the QuickPick/terminal; then cancel/close as needed.
+
+**Expected**
+
+- The agent definitions come from `scripts.json`, not the VS Code `Fallback` setting: **Start Agent Here** starts `Claude Code` directly (no QuickPick).
+- The terminal opens in the editor area (editor tab), because `scripts.json` `terminalLocation: "editor"` overrides the VS Code `panel` setting.
+- After two polls a **Claude Code** agent row appears under the primary `main` worktree; `<fixture>/launched` contains `project`, proving the `projects["<main>"].launchCommands` override was used instead of the `default` command.
+- Removing `validation/never` offers only **Remove** (no **Remove + Delete Branch**) and keeps the branch, because `scripts.json` `deleteBranchOnRemove: "never"` overrides the VS Code `always` setting.
+- After deleting `scripts.json`, the VS Code settings are the fallback again: **Start Agent Here** uses the `Fallback` agent and the terminal opens in the bottom panel (`terminalLocation = panel`).
+
+**Cleanup**: stop fake agents (`ctrl+c`) and close every terminal; delete `scripts.json`; delete the `validation/never` branch if still present; remove the `launched` file; restore the previous user values of `worktreeAgents.agents`, `worktreeAgents.terminalLocation` and `worktreeAgents.deleteBranchOnRemove`.

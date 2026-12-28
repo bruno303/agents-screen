@@ -5,14 +5,22 @@ This note records the design of the **Start Agent Here** action added for
 
 ## Decision
 
-`launchCommand` is an optional field on each `worktreeAgents.agents` entry.
-The built-in `Claude Code` and `OpenCode` definitions set it to `claude` and
+`launchCommand` is an optional field on each agent definition in the
+extension's user-level `scripts.json` file (and in the `worktreeAgents.agents`
+VS Code setting fallback). `launchCommands` in `scripts.json` `default` and
+`projects` overrides the command by agent id, so it can vary per project. The
+built-in `Claude Code` and `OpenCode` definitions set it to `claude` and
 `opencode`; a custom entry without it (or with a blank/invalid value) is still
 used for detection but is not offered by **Start Agent Here**. A blank or
 non-string value is reported as a configuration warning and leaves the entry
 detection-only, so a typo cannot silently remove a running agent from the view;
 when another agent is launchable, **Start Agent Here** also shows those
 configuration errors as a warning before starting the valid agent.
+
+`scripts.json` is the primary home for the extension's configuration
+(`terminalLocation`, `pollIntervalMs`, `deleteBranchOnRemove`, `agents` and
+per-project launch commands as well as setup/teardown); VS Code settings remain
+as a fallback, and `ConfigFileSettings` layers the file over them.
 
 A separate launcher setting was rejected because it would duplicate agent
 identity and allow launching commands the detection does not recognise. The
@@ -40,7 +48,7 @@ flowchart LR
   OWT --> PORT["TerminalOpener.open(command?)"]
   OWT --> POL["TerminalPolicy"]
   PORT --> VT["VscodeTerminals<br/>createTerminal + show + sendText"]
-  SA --> SET["Settings.agents()"]
+  SA --> SET["ConfigFileSettings<br/>scripts.json over VS Code settings"]
   EXT["extension.ts<br/>composition root"] -.-> UI
   EXT -.-> SA
 ```
@@ -66,8 +74,8 @@ sequenceDiagram
     Cmd-->>User: "Select a project or worktree..."
   end
 
-  Cmd->>SA: launchable()
-  SA->>SA: filter settings.agents() with launchCommand
+  Cmd->>SA: launchable(project.path)
+  SA->>SA: filter await settings.agents(project.path) with launchCommands
   alt none launchable
     SA-->>Cmd: empty list
     Cmd-->>User: NoLaunchCommandError (clear message via guarded)

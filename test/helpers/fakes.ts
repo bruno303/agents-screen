@@ -130,11 +130,15 @@ export class FakeSettings extends Emitter implements Settings {
   configErrors: string[] = [];
   pollMs = 3000;
   deletePolicy: DeleteBranchPolicy = 'ask';
-  terminalLocation(): TerminalLocation { return this.location; }
-  agents(): AgentDefinition[] { return this.agentDefs; }
-  agentErrors(): string[] { return [...this.configErrors]; }
-  pollIntervalMs(): number { return this.pollMs; }
-  deleteBranchOnRemove(): DeleteBranchPolicy { return this.deletePolicy; }
+  agentPaths: (string | undefined)[] = [];
+  terminalLocation(): Promise<TerminalLocation> { return Promise.resolve(this.location); }
+  agents(repoPath?: string): Promise<AgentDefinition[]> {
+    this.agentPaths.push(repoPath);
+    return Promise.resolve(this.agentDefs);
+  }
+  agentErrors(): Promise<string[]> { return Promise.resolve([...this.configErrors]); }
+  pollIntervalMs(): Promise<number> { return Promise.resolve(this.pollMs); }
+  deleteBranchOnRemove(): Promise<DeleteBranchPolicy> { return Promise.resolve(this.deletePolicy); }
 }
 
 export class FakeProcessSnapshot implements ProcessSnapshotProvider {

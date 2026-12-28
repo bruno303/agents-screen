@@ -58,7 +58,7 @@ export async function removeWorktreeFlow(
   const { ui } = deps;
   const label = worktreeLabel(worktree);
   const branch = worktree.detached ? undefined : worktree.branch;
-  const policy = deps.settings.deleteBranchOnRemove();
+  const policy = await deps.settings.deleteBranchOnRemove();
   const keepsBranch = branch !== undefined && (await isProtected(deps, repoPath, branch));
   const teardownCount = await deps.scripts.count('teardown', repoPath);
   const closeTerminals = await deps.removalPolicy.closeTerminalsOnRemove(repoPath);

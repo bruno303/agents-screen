@@ -8,7 +8,7 @@ export interface ResolvedWorktreeConfig {
 
 export async function resolveWorktreeConfig(
   deps: { config: ScriptConfigSource; paths: PathResolver; home: string },
-  repoPath: string,
+  repoPath?: string,
 ): Promise<ResolvedWorktreeConfig | { error: string }> {
   let text: string | undefined;
   try {
@@ -20,6 +20,7 @@ export async function resolveWorktreeConfig(
 
   const parsed = parseWorktreeConfig(text);
   if ('error' in parsed) return { error: `${deps.config.location()}: ${parsed.error}` };
+  if (repoPath === undefined) return { config: parsed.config, project: undefined };
 
   // Keys are matched on real paths so a symlinked or "~/" spelling still finds its project.
   const wanted = new Set([repoPath, await deps.paths.realpath(repoPath)]);

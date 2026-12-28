@@ -27,19 +27,29 @@ function useCase() {
 }
 
 describe('StartAgent', () => {
-  it('launchable lists only agents with a launchCommand, in order', () => {
+  it('launchable lists only agents with a launchCommand, in order', async () => {
     const { start } = useCase();
-    expect(start.launchable().map((a) => a.id)).toEqual(['claude', 'opencode']);
+    expect((await start.launchable()).map((a) => a.id)).toEqual(['claude', 'opencode']);
   });
 
-  it('exposes settings parse errors', () => {
+  it('resolves launchable agents for the project path', async () => {
+    const settings = settingsWithLaunchCommands();
+    const start = new StartAgent({
+      settings,
+      openTerminal: new OpenWorktreeTerminal({ terminals: new FakeTerminals(), settings, policy: policyReturning(false).policy }),
+    });
+    await start.execute({ project, worktree: wt('/r/app-feat', { branch: 'feat' }), agentId: 'claude' });
+    expect(settings.agentPaths).toEqual(['/r/app']);
+  });
+
+  it('exposes settings parse errors', async () => {
     const settings = settingsWithLaunchCommands();
     settings.configErrors = ['agents[1]: "launchCommand" must be a non-empty string.'];
     const start = new StartAgent({
       settings,
       openTerminal: new OpenWorktreeTerminal({ terminals: new FakeTerminals(), settings, policy: policyReturning(false).policy }),
     });
-    expect(start.agentErrors()).toEqual(['agents[1]: "launchCommand" must be a non-empty string.']);
+    expect(await start.agentErrors()).toEqual(['agents[1]: "launchCommand" must be a non-empty string.']);
   });
 
   it('launches the agent command through OpenWorktreeTerminal and returns the agent', async () => {

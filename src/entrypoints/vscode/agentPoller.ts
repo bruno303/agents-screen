@@ -12,6 +12,7 @@ export class AgentPoller implements vscode.Disposable {
   private debounce: NodeJS.Timeout | undefined;
   private running = false;
   private disposed = false;
+  private scheduleGeneration = 0;
   private readonly subscriptions: { dispose(): void }[];
 
   constructor(
@@ -25,7 +26,7 @@ export class AgentPoller implements vscode.Disposable {
       settings.onDidChange(() => { this.reschedule(); }),
     ];
     this.request();
-    this.schedule();
+    void this.schedule();
   }
 
   private request(): void {
@@ -36,16 +37,25 @@ export class AgentPoller implements vscode.Disposable {
     }, DEBOUNCE_MS);
   }
 
-  private schedule(): void {
+  private async schedule(): Promise<void> {
     if (this.disposed) return;
-    this.timer = setTimeout(() => { void this.tick(); }, this.settings.pollIntervalMs());
+    const generation = ++this.scheduleGeneration;
+    const ms = await this.settings.pollIntervalMs();
+    // Dispose or a newer reschedule makes an older async read stale.
+    if (this.isStale(generation)) return;
+    this.timer = setTimeout(() => { void this.tick(); }, ms);
+  }
+
+  private isStale(generation: number): boolean {
+    return this.disposed || generation !== this.scheduleGeneration;
   }
 
   // While a tick runs there is no pending timer; it reads the new interval when it reschedules.
   private reschedule(): void {
     if (this.running || this.disposed) return;
     if (this.timer) clearTimeout(this.timer);
-    this.schedule();
+    this.timer = undefined;
+    void this.schedule();
   }
 
   private async tick(): Promise<void> {
@@ -55,12 +65,13 @@ export class AgentPoller implements vscode.Disposable {
       if (vscode.window.state.focused && this.terminals.count() > 0) await this.service.refreshAgents();
     } finally {
       this.running = false;
-      this.schedule();
+      void this.schedule();
     }
   }
 
   dispose(): void {
     this.disposed = true;
+    this.scheduleGeneration++;
     if (this.timer) clearTimeout(this.timer);
     if (this.debounce) clearTimeout(this.debounce);
     for (const s of this.subscriptions) s.dispose();

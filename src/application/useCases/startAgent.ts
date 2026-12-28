@@ -10,16 +10,16 @@ export class StartAgent {
   // The command only reads agents from settings, so the dependency is narrowed to those reads.
   constructor(private readonly deps: { settings: Pick<Settings, 'agents' | 'agentErrors'>; openTerminal: Pick<OpenWorktreeTerminal, 'execute'> }) {}
 
-  launchable(): LaunchableAgent[] {
-    return launchableAgents(this.deps.settings.agents());
+  async launchable(repoPath?: string): Promise<LaunchableAgent[]> {
+    return launchableAgents(await this.deps.settings.agents(repoPath));
   }
 
-  agentErrors(): string[] {
-    return this.deps.settings.agentErrors();
+  async agentErrors(repoPath?: string): Promise<string[]> {
+    return this.deps.settings.agentErrors(repoPath);
   }
 
   async execute({ project, worktree, agentId }: { project: Project; worktree: Worktree; agentId: string }): Promise<LaunchableAgent> {
-    const agent = this.launchable().find((a) => a.id === agentId);
+    const agent = (await this.launchable(project.path)).find((a) => a.id === agentId);
     // An agent without a launchCommand or an unknown id is refused before any terminal opens.
     if (!agent) throw new AgentNotLaunchableError(agentId);
     await this.deps.openTerminal.execute({ project, worktree, command: agent.launchCommand });

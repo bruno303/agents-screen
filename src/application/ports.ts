@@ -58,12 +58,13 @@ export interface PathResolver { realpath(path: string): Promise<string> }
 export type TerminalLocation = 'panel' | 'editor';
 export type DeleteBranchPolicy = 'ask' | 'always' | 'never';
 export interface Settings extends ChangeSource {
-  terminalLocation(): TerminalLocation;
-  agents(): AgentDefinition[];
-  // Parse errors for worktreeAgents.agents, reported separately from the valid entries.
-  agentErrors(): string[];
-  pollIntervalMs(): number;
-  deleteBranchOnRemove(): DeleteBranchPolicy;
+  terminalLocation(): Promise<TerminalLocation>;
+  // repoPath lets per-project launchCommands override launchCommand for that project.
+  agents(repoPath?: string): Promise<AgentDefinition[]>;
+  // Parse errors for agents, reported separately from the valid entries.
+  agentErrors(repoPath?: string): Promise<string[]>;
+  pollIntervalMs(): Promise<number>;
+  deleteBranchOnRemove(): Promise<DeleteBranchPolicy>;
 }
 // `command` is typed and executed in the new terminal after it opens.
 export interface TerminalOpener { open(request: { name: string; cwd: string; location: TerminalLocation; maximizePanel: boolean; command?: string }): Promise<void> }

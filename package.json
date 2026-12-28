@@ -302,7 +302,7 @@
           ],
           "default": "panel",
           "scope": "application",
-          "description": "Where terminals opened from the Worktree Agents view are created."
+          "description": "Where terminals opened from the Worktree Agents view are created. Overridden by terminalLocation in scripts.json."
         },
         "worktreeAgents.deleteBranchOnRemove": {
           "type": "string",
@@ -318,7 +318,7 @@
           ],
           "default": "ask",
           "scope": "application",
-          "description": "Whether removing a worktree also deletes its local branch."
+          "description": "Whether removing a worktree also deletes its local branch. Overridden by deleteBranchOnRemove in scripts.json."
         },
         "worktreeAgents.agents": {
           "type": "array",
@@ -348,7 +348,7 @@
             }
           ],
           "scope": "application",
-          "description": "Agents recognised under terminal shells. A process matches when the basename of its command or first argument equals a processNames entry (and its first subcommand is not in ignoreSubcommands), or when its arguments match an argsPatterns regular expression.",
+          "description": "Agents recognised under terminal shells. A process matches when the basename of its command or first argument equals a processNames entry (and its first subcommand is not in ignoreSubcommands), or when its arguments match an argsPatterns regular expression. Overridden by agents in scripts.json.",
           "items": {
             "type": "object",
             "required": [
@@ -403,7 +403,7 @@
           "default": 3000,
           "minimum": 1000,
           "scope": "application",
-          "description": "How often, in milliseconds, terminals are inspected for running agents."
+          "description": "How often, in milliseconds, terminals are inspected for running agents. Overridden by pollIntervalMs in scripts.json."
         }
       }
     },

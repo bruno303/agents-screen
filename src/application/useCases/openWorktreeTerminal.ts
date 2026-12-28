@@ -10,7 +10,7 @@ export class OpenWorktreeTerminal {
   async execute({ project, worktree, command }: { project: Project; worktree: Worktree; command?: string }): Promise<void> {
     // A prunable worktree's directory is gone; a terminal there would fail confusingly.
     if (worktree.prunable) throw new PrunableWorktreeError(worktree.path);
-    const location = this.deps.settings.terminalLocation();
+    const location = await this.deps.settings.terminalLocation();
     // The editor has no panel to maximize, so the policy is not consulted for it.
     const maximizePanel = location === 'panel' && await this.deps.policy.maximizePanelOnOpen(project.path);
     await this.deps.terminals.open({
