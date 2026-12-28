@@ -65,6 +65,6 @@ describe('FileScriptConfigSource', () => {
     subscription.dispose();
     writeFileSync(path, '{"default":{}}');
     await new Promise((resolve) => setTimeout(resolve, 700));
-    expect(listener.mock.calls.length).toBe(count);
+    expect(listener.mock.calls).toHaveLength(count);
   });
 });

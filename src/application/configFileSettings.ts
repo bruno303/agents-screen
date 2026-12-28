@@ -55,7 +55,7 @@ export class ConfigFileSettings implements Settings {
   onDidChange(listener: () => void): Disposable {
     this.listeners.add(listener);
     if (this.subscriptions === undefined) {
-      const notify = (): void => { for (const active of [...this.listeners]) active(); };
+      const notify = (): void => { for (const active of this.listeners) active(); };
       this.subscriptions = [this.deps.fallback.onDidChange(notify), this.deps.file.onDidChange(notify)];
     }
     return {
