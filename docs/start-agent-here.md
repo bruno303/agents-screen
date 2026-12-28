@@ -10,7 +10,9 @@ The built-in `Claude Code` and `OpenCode` definitions set it to `claude` and
 `opencode`; a custom entry without it (or with a blank/invalid value) is still
 used for detection but is not offered by **Start Agent Here**. A blank or
 non-string value is reported as a configuration warning and leaves the entry
-detection-only, so a typo cannot silently remove a running agent from the view.
+detection-only, so a typo cannot silently remove a running agent from the view;
+when another agent is launchable, **Start Agent Here** also shows those
+configuration errors as a warning before starting the valid agent.
 
 A separate launcher setting was rejected because it would duplicate agent
 identity and allow launching commands the detection does not recognise. The

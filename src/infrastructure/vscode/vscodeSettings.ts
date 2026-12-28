@@ -18,14 +18,22 @@ export class VscodeSettings implements Settings {
   }
 
   agents(): AgentDefinition[] {
+    return this.parseAgents().agents;
+  }
+
+  agentErrors(): string[] {
+    return this.parseAgents().errors;
+  }
+
+  private parseAgents(): ReturnType<typeof parseAgentDefinitions> {
     const value = vscode.workspace.getConfiguration(CONFIG_SECTION).get<unknown>(AGENTS_KEY);
-    const { agents, errors } = parseAgentDefinitions(value);
-    for (const error of errors) {
+    const parsed = parseAgentDefinitions(value);
+    for (const error of parsed.errors) {
       if (this.reported.has(error)) continue;
       this.reported.add(error);
       this.logger?.warn(error);
     }
-    return agents;
+    return parsed;
   }
 
   deleteBranchOnRemove(): DeleteBranchPolicy {

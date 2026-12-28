@@ -60,6 +60,8 @@ export type DeleteBranchPolicy = 'ask' | 'always' | 'never';
 export interface Settings extends ChangeSource {
   terminalLocation(): TerminalLocation;
   agents(): AgentDefinition[];
+  // Parse errors for worktreeAgents.agents, reported separately from the valid entries.
+  agentErrors(): string[];
   pollIntervalMs(): number;
   deleteBranchOnRemove(): DeleteBranchPolicy;
 }

@@ -122,6 +122,19 @@ describe('VscodeSettings', () => {
       expect(settings.agents()).toEqual(agents);
       expect(logger.warns).toEqual(['agents[1]: "launchCommand" must be a non-empty string.']);
     });
+
+    it('exposes agent parse errors without logging them twice', () => {
+      setSetting(AGENTS_SETTING, [
+        { id: 'claude', label: 'Claude Code', processNames: ['claude'], ignoreSubcommands: [], argsPatterns: [], launchCommand: 'claude' },
+        { id: 'broken', label: 'Broken', processNames: ['broken'], ignoreSubcommands: [], argsPatterns: [], launchCommand: '' },
+      ]);
+      const logger = new MemoryLogger();
+      const settings = new VscodeSettings(logger);
+
+      expect(settings.agentErrors()).toEqual(['agents[1]: "launchCommand" must be a non-empty string.']);
+      expect(settings.agentErrors()).toEqual(['agents[1]: "launchCommand" must be a non-empty string.']);
+      expect(logger.warns).toEqual(['agents[1]: "launchCommand" must be a non-empty string.']);
+    });
   });
 
   describe('onDidChange', () => {

@@ -7,11 +7,15 @@ import type { Settings } from '../ports';
 import type { OpenWorktreeTerminal } from './openWorktreeTerminal';
 
 export class StartAgent {
-  // The command only reads agents from settings, so the dependency is narrowed to that.
-  constructor(private readonly deps: { settings: Pick<Settings, 'agents'>; openTerminal: Pick<OpenWorktreeTerminal, 'execute'> }) {}
+  // The command only reads agents from settings, so the dependency is narrowed to those reads.
+  constructor(private readonly deps: { settings: Pick<Settings, 'agents' | 'agentErrors'>; openTerminal: Pick<OpenWorktreeTerminal, 'execute'> }) {}
 
   launchable(): LaunchableAgent[] {
     return launchableAgents(this.deps.settings.agents());
+  }
+
+  agentErrors(): string[] {
+    return this.deps.settings.agentErrors();
   }
 
   async execute({ project, worktree, agentId }: { project: Project; worktree: Worktree; agentId: string }): Promise<LaunchableAgent> {

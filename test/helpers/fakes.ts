@@ -127,10 +127,12 @@ export class FakeTerminals implements TerminalOpener {
 export class FakeSettings extends Emitter implements Settings {
   location: TerminalLocation = 'panel';
   agentDefs: AgentDefinition[] = DEFAULT_AGENTS.map((a) => ({ ...a }));
+  configErrors: string[] = [];
   pollMs = 3000;
   deletePolicy: DeleteBranchPolicy = 'ask';
   terminalLocation(): TerminalLocation { return this.location; }
   agents(): AgentDefinition[] { return this.agentDefs; }
+  agentErrors(): string[] { return [...this.configErrors]; }
   pollIntervalMs(): number { return this.pollMs; }
   deleteBranchOnRemove(): DeleteBranchPolicy { return this.deletePolicy; }
 }
