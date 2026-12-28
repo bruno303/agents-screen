@@ -13,6 +13,7 @@ export default tseslint.config(
       '.vscode-test/**',
       '.fixtures/**',
       '.npm-cache/**',
+      '.opencode/**',
       '*.vsix',
     ],
   },
